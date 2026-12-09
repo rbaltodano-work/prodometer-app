@@ -34,7 +34,7 @@
   --text-on-accent: #ffffff;
 
   /* Accent. --accent is for text, icons and focus; --accent-fill is behind white text. */
-  --accent: #2563eb;
+  --accent: #1f58d6;
   --accent-fill: #2563eb;
   --accent-fill-hover: #1d55d4;
   --accent-soft: #e8effd;
@@ -51,21 +51,29 @@
   --status-neutral: #50545c;
   --status-neutral-soft: #eceef1;
 
-  /* Typography */
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  /*
+   * Typography. Inter when it is present, the system face otherwise. Nothing is fetched:
+   * Inter is used only if it is installed or bundled with the app.
+   * Headings are weight 500 with slightly tight tracking; large numbers tighter still.
+   */
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 17px;
-  --text-xl: 22px;
-  --leading-tight: 1.25;
-  --leading-normal: 1.45;
+  --font-features: "cv11", "ss01";
+  --text-xs: 12.5px;   /* labels, captions, badges, table heads */
+  --text-sm: 13.5px;   /* controls, table cells, secondary lines */
+  --text-base: 14px;   /* body */
+  --text-md: 15px;     /* section and card titles */
+  --text-lg: 18px;     /* dialog titles */
+  --text-xl: 24px;     /* page titles */
+  --text-2xl: 26px;    /* figures */
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
   --tracking-tight: -0.01em;
+  --tracking-title: -0.02em;
+  --tracking-figure: -0.03em;
 
   /* Spacing, on a 4px grid */
   --space-1: 4px;
@@ -83,11 +91,19 @@
   --radius-lg: 16px;
   --radius-full: 999px;
 
-  /* Elevation. Cards get a faint ring and a wide, soft shadow; popovers float higher. */
-  --shadow-card: 0 0 0 1px rgb(16 24 40 / 0.04), 0 1px 2px rgb(16 24 40 / 0.04),
+  /*
+   * Edges are inset shadows, never borders: a 1px inner ring outlines a shape, and an inner
+   * line divides one region from the next. Nothing changes size when an edge appears.
+   * Cards add a wide, soft outer shadow; popovers float higher.
+   */
+  --shadow-card: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 1px 2px rgb(16 24 40 / 0.04),
     0 8px 24px rgb(16 24 40 / 0.04);
-  --shadow-control: 0 1px 2px rgb(16 24 40 / 0.06);
-  --shadow-popover: 0 12px 32px rgb(16 24 40 / 0.12), 0 0 0 1px rgb(16 24 40 / 0.05);
+  --shadow-control: inset 0 0 0 1px rgb(16 24 40 / 0.16), inset 0 -1px 0 rgb(16 24 40 / 0.05),
+    0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow-control-accent: inset 0 0 0 1px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --shadow-popover: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 12px 32px rgb(16 24 40 / 0.12);
+  --shadow-divider-top: inset 0 1px 0 var(--border);
+  --shadow-divider-bottom: inset 0 -1px 0 var(--border);
 
   /* Layout */
   --sidebar-width: 232px;
@@ -96,10 +112,19 @@
   --icon-size: 18px;
   --icon-stroke: 1.5;
 
-  /* Motion: short and quiet */
-  --duration-fast: 80ms;
-  --duration-normal: 140ms;
-  --ease: cubic-bezier(0.2, 0, 0, 1);
+  /*
+   * Motion: one curve everywhere, a slow start and a long soft landing. Exits play it
+   * backwards. Things rise and settle into place; nothing bounces or counts up.
+   */
+  --ease: cubic-bezier(0.55, 0, 0.17, 1);
+  --ease-back: cubic-bezier(0.83, 0, 0.45, 1);
+  --duration-fast: 220ms;   /* hover, focus, selected, press */
+  --duration-normal: 380ms; /* a size change, a moving selection */
+  --duration-popup: 200ms;  /* menus, popovers and dialogs settling in or out */
+  --duration-page: 320ms;   /* a page arriving */
+  --duration-enter: 480ms;  /* sections, cards and rows rising in */
+  --duration-slow: 820ms;   /* values drawing in */
+  --duration-theme: 600ms;  /* every colour easing to a new theme together */
 }
 
 /*
@@ -111,23 +136,23 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #141416;
-  --surface: #1c1c1f;
-  --surface-sunken: #111113;
-  --surface-hover: #232326;
-  --surface-selected: #2b2b2f;
-  --surface-hover-on-card: #252528;
-  --border: #2a2a2e;
-  --border-strong: #3a3a3f;
+  --bg: #151515;
+  --surface: #1d1d1d;
+  --surface-sunken: #121212;
+  --surface-hover: #242424;
+  --surface-selected: #2c2c2c;
+  --surface-hover-on-card: #262626;
+  --border: #2b2b2b;
+  --border-strong: #3b3b3b;
 
-  --text: #ededef;
-  --text-secondary: #a8a8ae;
-  --text-tertiary: #8c8c93;
+  --text: #eeeeee;
+  --text-secondary: #a9a9a9;
+  --text-tertiary: #8e8e8e;
   --text-on-accent: #ffffff;
 
   --accent: #7fa8ff;
   --accent-fill: #2b63e0;
-  --accent-fill-hover: #3a70ea;
+  --accent-fill-hover: #2456cc;
   --accent-soft: #1b2540;
 
   --status-blocked: #f2807a;
@@ -138,36 +163,37 @@
   --status-review-soft: #252040;
   --status-ok: #62c492;
   --status-ok-soft: #142a1f;
-  --status-neutral: #a8a8ae;
-  --status-neutral-soft: #26262a;
+  --status-neutral: #a9a9a9;
+  --status-neutral-soft: #272727;
 
-  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.04),
+  --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.04),
     0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-control: inset 0 1px 0 rgb(255 255 255 / 0.05);
-  --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --shadow-control-accent: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.16);
+  --shadow-popover: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px rgb(0 0 0 / 0.5);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --bg: #141416;
-    --surface: #1c1c1f;
-    --surface-sunken: #111113;
-    --surface-hover: #232326;
-    --surface-selected: #2b2b2f;
-    --surface-hover-on-card: #252528;
-    --border: #2a2a2e;
-    --border-strong: #3a3a3f;
+    --bg: #151515;
+    --surface: #1d1d1d;
+    --surface-sunken: #121212;
+    --surface-hover: #242424;
+    --surface-selected: #2c2c2c;
+    --surface-hover-on-card: #262626;
+    --border: #2b2b2b;
+    --border-strong: #3b3b3b;
 
-    --text: #ededef;
-    --text-secondary: #a8a8ae;
-    --text-tertiary: #8c8c93;
+    --text: #eeeeee;
+    --text-secondary: #a9a9a9;
+    --text-tertiary: #8e8e8e;
     --text-on-accent: #ffffff;
 
     --accent: #7fa8ff;
     --accent-fill: #2b63e0;
-    --accent-fill-hover: #3a70ea;
+    --accent-fill-hover: #2456cc;
     --accent-soft: #1b2540;
 
     --status-blocked: #f2807a;
@@ -178,13 +204,14 @@
     --status-review-soft: #252040;
     --status-ok: #62c492;
     --status-ok-soft: #142a1f;
-    --status-neutral: #a8a8ae;
-    --status-neutral-soft: #26262a;
+    --status-neutral: #a9a9a9;
+    --status-neutral-soft: #272727;
 
-    --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.04),
+    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.04),
       0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-control: inset 0 1px 0 rgb(255 255 255 / 0.05);
-    --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.07);
+    --shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.05);
+    --shadow-control-accent: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.16);
+    --shadow-popover: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px rgb(0 0 0 / 0.5);
   }
 }
 
@@ -192,5 +219,10 @@
   :root {
     --duration-fast: 0ms;
     --duration-normal: 0ms;
+    --duration-popup: 0ms;
+    --duration-page: 0ms;
+    --duration-enter: 0ms;
+    --duration-slow: 0ms;
+    --duration-theme: 0ms;
   }
 }

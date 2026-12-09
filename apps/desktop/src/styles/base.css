@@ -21,7 +21,9 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--leading-normal);
+  font-feature-settings: var(--font-features);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
 }
 
@@ -37,10 +39,10 @@ button {
   color: inherit;
 }
 
+/* The outline follows each element's own corners, so pills stay pills when focused. */
 :focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-radius: var(--radius-sm);
+  outline-offset: 2px;
 }
 
 .visually-hidden {
@@ -65,6 +67,23 @@ button {
   color: var(--text-tertiary);
 }
 
+/* Outline icons drawn with currentColor at a thin, even stroke. */
+.icon {
+  flex-shrink: 0;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-sm {
+  width: 14px;
+  height: 14px;
+}
+
 /* ---- App shell --------------------------------------------------------- */
 
 .app {
@@ -73,26 +92,27 @@ button {
   height: 100%;
 }
 
+/* The sidebar sits on the page colour; the content beside it is a set of cards. */
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-2);
-  border-right: 1px solid var(--border);
-  background: var(--surface-sunken);
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-3);
+  background: var(--bg);
   overflow-y: auto;
 }
 
 .workspace-switch {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   width: 100%;
-  height: 32px;
+  height: 40px;
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
+  font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   text-align: left;
   cursor: pointer;
@@ -105,43 +125,40 @@ button {
 .workspace-mark {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
   background: var(--text);
   color: var(--bg);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .nav-heading {
-  padding: 0 var(--space-2) var(--space-1);
+  padding: 0 var(--space-3) var(--space-2);
   color: var(--text-tertiary);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .nav-item {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--control-height);
-  padding: 0 var(--space-2);
+  gap: var(--space-3);
+  height: var(--nav-item-height);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   text-decoration: none;
-  transition: background var(--duration-fast) var(--ease);
 }
 
 .nav-item:hover {
@@ -149,20 +166,37 @@ button {
   color: var(--text);
 }
 
+/* Selected is a neutral fill, never the accent. */
 .nav-item[aria-current="page"] {
-  background: var(--surface);
+  background: var(--surface-selected);
   color: var(--text);
   font-weight: var(--weight-medium);
-  box-shadow: 0 0 0 1px var(--border);
 }
 
 .nav-item .count {
   margin-left: auto;
 }
 
+.nav-divider {
+  height: 1px;
+  margin: 0 var(--space-3);
+  border: 0;
+  background: var(--border);
+}
+
+/* A small coloured square standing in for a project's icon. */
+.nav-swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin: 0 4px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+
 .sidebar-foot {
   margin-top: auto;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
@@ -176,14 +210,15 @@ button {
 
 .page-header {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-6) var(--space-3);
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-8) var(--space-5);
 }
 
 .page-title {
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title);
   line-height: var(--leading-tight);
 }
 
@@ -204,7 +239,7 @@ button {
 }
 
 .page-body {
-  padding: 0 var(--space-6) var(--space-8);
+  padding: 0 var(--space-8) var(--space-10);
 }
 
 /* ---- Controls ---------------------------------------------------------- */
@@ -212,49 +247,80 @@ button {
 .button {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   height: var(--control-height);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-full);
   background: var(--surface);
+  box-shadow: var(--shadow-control);
   font-weight: var(--weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease);
 }
 
 .button:hover {
-  background: var(--surface-hover);
+  background: var(--surface-hover-on-card);
 }
 
 .button-primary {
-  border-color: transparent;
-  background: var(--accent);
+  background: var(--accent-fill);
+  box-shadow: var(--shadow-control-accent);
   color: var(--text-on-accent);
 }
 
 .button-primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 
 .button-quiet {
-  border-color: transparent;
   background: transparent;
+  box-shadow: none;
   color: var(--text-secondary);
+}
+
+.button-quiet:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.button-small {
+  height: 28px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* A round button holding one icon. It needs an aria-label. */
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: var(--surface-hover-on-card);
+  color: var(--text);
 }
 
 /* ---- Badges, counts and status ----------------------------------------- */
 
 .count {
-  min-width: 18px;
-  padding: 0 5px;
+  min-width: 20px;
+  padding: 0 6px;
   border-radius: var(--radius-full);
   background: var(--status-neutral-soft);
   color: var(--text-secondary);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  line-height: 18px;
+  line-height: 20px;
   text-align: center;
 }
 
@@ -263,14 +329,16 @@ button {
   color: var(--status-review);
 }
 
+/* A soft tinted pill with a faint outline in its own colour. */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 7px;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
   border-radius: var(--radius-full);
   background: var(--status-neutral-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent);
   color: var(--status-neutral);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
@@ -325,7 +393,7 @@ button {
 .widget-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .widget {
@@ -333,9 +401,9 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .widget-wide {
@@ -350,13 +418,13 @@ button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-2);
+  padding: var(--space-5) var(--space-5) var(--space-3);
 }
 
 .widget-title {
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.01em;
+  letter-spacing: var(--tracking-tight);
 }
 
 .widget-header .link {
@@ -364,18 +432,22 @@ button {
 }
 
 .widget-body {
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
   overflow-x: auto;
 }
 
 .widget-note {
-  padding: var(--space-2) var(--space-4) var(--space-3);
-  border-top: 1px solid var(--border);
+  margin-top: auto;
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  box-shadow: var(--shadow-divider-top);
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   text-decoration: none;
@@ -388,6 +460,9 @@ button {
 /* ---- Rows -------------------------------------------------------------- */
 
 .rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -397,13 +472,13 @@ button {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 34px;
-  padding: var(--space-1) var(--space-2);
+  min-height: 52px;
+  padding: var(--space-2);
   border-radius: var(--radius-md);
 }
 
 .row:hover {
-  background: var(--surface-hover);
+  background: var(--surface-hover-on-card);
 }
 
 .row-main {
@@ -437,7 +512,7 @@ button {
 
 .task-id {
   flex-shrink: 0;
-  width: 64px;
+  width: 72px;
   color: var(--text-tertiary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -447,11 +522,12 @@ button {
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .table th {
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-2);
   color: var(--text-tertiary);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
@@ -460,29 +536,52 @@ button {
 }
 
 .table td {
-  padding: var(--space-2);
-  border-top: 1px solid var(--border);
+  padding: var(--space-3) var(--space-2);
+  box-shadow: var(--shadow-divider-top);
   vertical-align: middle;
+}
+
+.table tr > :first-child {
+  padding-left: var(--space-3);
+}
+
+.table tr > :last-child {
+  padding-right: var(--space-3);
 }
 
 .table .num {
   text-align: right;
 }
 
+.table td.optional {
+  white-space: nowrap;
+}
+
 .table tbody tr:hover {
-  background: var(--surface-hover);
+  background: var(--surface-hover-on-card);
+}
+
+/* Round the ends of a hovered row so it reads as one soft band. */
+.table tbody tr > :first-child {
+  border-top-left-radius: var(--radius-md);
+  border-bottom-left-radius: var(--radius-md);
+}
+
+.table tbody tr > :last-child {
+  border-top-right-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
 }
 
 .progress {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 150px;
+  min-width: 160px;
 }
 
 .progress-track {
   flex: 1;
-  height: 4px;
+  height: 6px;
   border-radius: var(--radius-full);
   background: var(--status-neutral-soft);
   overflow: hidden;
@@ -495,7 +594,7 @@ button {
 }
 
 .progress-value {
-  width: 34px;
+  width: 36px;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   text-align: right;
@@ -506,8 +605,14 @@ button {
 .figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  padding: var(--space-1) var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.figure {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-hover-on-card);
 }
 
 .figure-label {
@@ -516,14 +621,325 @@ button {
 }
 
 .figure-value {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
+  margin: 2px 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-figure);
   line-height: var(--leading-tight);
 }
 
 .figure-sub {
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+}
+
+/* ---- Motion ------------------------------------------------------------ */
+
+/*
+ * One curve (--ease): a slow start and a long soft landing. Things rise a few pixels and
+ * fade in, a short stagger apart, so a screen assembles in reading order. Exits play the
+ * same curve backwards. Movement uses the `translate` and `scale` properties rather than
+ * `transform`, so a press and an entrance can run together on one element.
+ * Only the first screenful staggers: from the eighth item on, items arrive together.
+ * Under the system's reduce-motion setting nothing moves (end of this section).
+ */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+/* Pop-ups start slightly large and settle to their size. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    scale: 1.04;
+  }
+}
+
+@keyframes item-in {
+  from {
+    opacity: 0;
+    translate: -4px 0;
+  }
+}
+
+@keyframes view-from-right {
+  from {
+    opacity: 0;
+    translate: 20px 0;
+  }
+}
+
+@keyframes view-from-left {
+  from {
+    opacity: 0;
+    translate: -20px 0;
+  }
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    scale: 0.4;
+  }
+  60% {
+    opacity: 1;
+    scale: 1.05;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes grow-x {
+  from {
+    scale: 0 1;
+  }
+}
+
+/* State changes: hover, focus, selected. Colours and shadows ease together. */
+.button,
+.icon-button,
+.workspace-switch,
+.nav-item,
+.row,
+.link,
+.badge,
+.count,
+.table tbody tr {
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    opacity var(--duration-fast) var(--ease),
+    scale var(--duration-fast) var(--ease);
+}
+
+/* Press: the thing pressed gives a little. Small targets give more. */
+.button:active:not(:disabled) {
+  scale: 0.97;
+}
+
+.icon-button:active:not(:disabled),
+.workspace-switch:active {
+  scale: 0.94;
+}
+
+.nav-item:active,
+a.row:active,
+button.row:active {
+  scale: 0.98;
+}
+
+/* A page arrives: the header rises 8px; the body's sections rise after it. */
+.page-header,
+.page-enter {
+  animation: page-in var(--duration-page) var(--ease) backwards;
+}
+
+.page-body {
+  animation: fade var(--duration-page) var(--ease) backwards;
+}
+
+/* Cards in a grid, and any list marked .stagger, rise in 60ms apart. */
+.widget-grid > *,
+.stagger > * {
+  animation: rise var(--duration-enter) var(--ease) backwards;
+}
+
+.widget-grid > :nth-child(2),
+.stagger > :nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.widget-grid > :nth-child(3),
+.stagger > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+.widget-grid > :nth-child(4),
+.stagger > :nth-child(4) {
+  animation-delay: 180ms;
+}
+
+.widget-grid > :nth-child(5),
+.stagger > :nth-child(5) {
+  animation-delay: 240ms;
+}
+
+.widget-grid > :nth-child(n + 6),
+.stagger > :nth-child(n + 6) {
+  animation-delay: 300ms;
+}
+
+/* Rows in a list or table fade in 30ms apart, after their card has started to rise. */
+.rows > *,
+.table tbody tr {
+  animation: fade var(--duration-enter) var(--ease) backwards;
+  animation-delay: 120ms;
+}
+
+.rows > :nth-child(2),
+.table tbody tr:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.rows > :nth-child(3),
+.table tbody tr:nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.rows > :nth-child(4),
+.table tbody tr:nth-child(4) {
+  animation-delay: 210ms;
+}
+
+.rows > :nth-child(5),
+.table tbody tr:nth-child(5) {
+  animation-delay: 240ms;
+}
+
+.rows > :nth-child(6),
+.table tbody tr:nth-child(6) {
+  animation-delay: 270ms;
+}
+
+.rows > :nth-child(n + 7),
+.table tbody tr:nth-child(n + 7) {
+  animation-delay: 300ms;
+}
+
+/* Values draw in from their start; figures never count up. */
+.progress-fill {
+  transform-origin: left center;
+  animation: grow-x var(--duration-slow) var(--ease) 200ms backwards;
+}
+
+/* A count that needs attention pops in, so a new arrival is noticed. */
+.count-attention {
+  animation: pop-in 360ms var(--ease) backwards;
+}
+
+/*
+ * Menus, popovers and dialogs settle in from 104% and leave the same way backwards.
+ * To close one with motion, add .leaving and remove it on animationend.
+ */
+.settle,
+dialog[open],
+[role="dialog"],
+[role="menu"],
+[role="listbox"] {
+  animation: settle var(--duration-popup) var(--ease);
+  transform-origin: top center;
+}
+
+dialog[open],
+[role="dialog"] {
+  transform-origin: center;
+}
+
+dialog[open]::backdrop {
+  animation: fade var(--duration-popup) var(--ease);
+}
+
+.settle.leaving,
+dialog.leaving,
+[role="dialog"].leaving,
+[role="menu"].leaving,
+[role="listbox"].leaving {
+  animation: settle var(--duration-popup) var(--ease-back) reverse forwards;
+  pointer-events: none;
+}
+
+/* Options in a menu slide in 4px from the left, 50ms apart; from the sixth on together. */
+[role="menu"]:not(.leaving) > *,
+[role="listbox"]:not(.leaving) > * {
+  animation: item-in 240ms var(--ease) backwards;
+}
+
+[role="menu"]:not(.leaving) > :nth-child(2),
+[role="listbox"]:not(.leaving) > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+[role="menu"]:not(.leaving) > :nth-child(3),
+[role="listbox"]:not(.leaving) > :nth-child(3) {
+  animation-delay: 100ms;
+}
+
+[role="menu"]:not(.leaving) > :nth-child(4),
+[role="listbox"]:not(.leaving) > :nth-child(4) {
+  animation-delay: 150ms;
+}
+
+[role="menu"]:not(.leaving) > :nth-child(5),
+[role="listbox"]:not(.leaving) > :nth-child(5) {
+  animation-delay: 200ms;
+}
+
+[role="menu"]:not(.leaving) > :nth-child(n + 6),
+[role="listbox"]:not(.leaving) > :nth-child(n + 6) {
+  animation-delay: 250ms;
+}
+
+/* A view inside a panel: deeper slides in from the right, back from the left. */
+.view-enter {
+  animation: view-from-right 360ms var(--ease) backwards;
+}
+
+.view-enter.from-left {
+  animation-name: view-from-left;
+}
+
+/* One-off entrances. */
+.rise-in {
+  animation: rise var(--duration-enter) var(--ease) backwards;
+}
+
+.fade-in {
+  animation: fade var(--duration-enter) var(--ease) backwards;
+}
+
+/*
+ * Changing theme: add .theme-fade to <html>, change data-theme, and remove the class
+ * after --duration-theme. Every colour eases to its new value together instead of snapping.
+ */
+.theme-fade,
+.theme-fade *,
+.theme-fade *::before,
+.theme-fade *::after {
+  transition:
+    background-color var(--duration-theme) var(--ease),
+    color var(--duration-theme) var(--ease),
+    box-shadow var(--duration-theme) var(--ease),
+    fill var(--duration-theme) var(--ease),
+    stroke var(--duration-theme) var(--ease) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* ---- Narrow windows ---------------------------------------------------- */
