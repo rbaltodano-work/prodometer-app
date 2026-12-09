@@ -40,7 +40,7 @@ apps/desktop/            The user interface (React, TypeScript, Vite)
   src/app, features, ui  Shell and routing, the screens, shared components
   src/styles/            Design tokens and component styles
 design/preview.html      Static mock-up of the Overview page, for reviewing the design
-tools/setup/             One-step installer for the Windows build prerequisites
+tools/setup/             setup-windows.cmd: installs everything missing for building on Windows
 tools/schema-tests/      Schema verification (Node built-ins only)
 docs/                    Architecture, security model, MCP reference, decisions, status
 ```
@@ -54,6 +54,10 @@ Requirements today:
 
 - Node.js 24 or newer. `npm install` fetches the interface's packages into the project folder.
 - Rust 1.92 or newer, for the core crate
+
+On Windows, double-click `tools/setup/setup-windows.cmd` to install everything that is
+missing; it asks for an administrator password only for the parts that need one. Run it
+with `/check` to see what is missing without installing anything.
 
 To build and run the desktop application you will additionally need the
 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/): on Windows the Microsoft

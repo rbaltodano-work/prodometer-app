@@ -12,8 +12,9 @@ or a repository file, and no agent can connect to it.
 
 The real backend (Rust core, SQLite, Tauri shell, MCP server) is designed and partly written
 but cannot be compiled on the development machine until the Microsoft C++ Build Tools are
-installed, which needs an administrator. `tools/setup/install-windows-build-tools.cmd` does
-that install in one double-click.
+installed, which needs an administrator. `tools/setup/setup-windows.cmd` checks what is
+missing and installs it in one double-click: the administrator types a password once, and
+everything after that runs without them.
 
 The interface depends only on the `HoustonClient` interface
 (`apps/desktop/src/services/client.ts`). When the Rust core exists, a second implementation
