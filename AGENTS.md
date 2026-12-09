@@ -40,6 +40,13 @@ to give an agent that *uses* Houston on another project, see
 - SQL that encodes a rule (such as task claiming) lives in `src/persistence/sql/` so the
   schema tests exercise the same text the core runs.
 - User-facing wording: plain and specific. Say "last reported 20 minutes ago", not "active".
+- Interface: a component talks to the backend only through `HoustonClient`
+  (`apps/desktop/src/services/client.ts`), using `useLoad` and `useAct`. It never imports
+  Tauri, a storage API or `services/memory`. The stand-in in `services/memory` exists so the
+  screens can run in a browser; a rule added there must already exist in `houston-core`.
+- Styles: use the tokens in `styles/tokens.css`; no raw colours or sizes in components.
+  Edges are inset shadows, not borders. Every action reachable by dragging must also be
+  reachable from the keyboard.
 
 ## Before you say something works
 
@@ -47,6 +54,8 @@ Run what you changed and report what you ran. If a platform or a test could not 
 your environment, say so. Windows is the only platform exercised so far.
 
 ```sh
+npm run typecheck
+npm run test:ui
 npm run test:schema
 cargo check --all-targets
 cargo clippy --all-targets -- -D warnings

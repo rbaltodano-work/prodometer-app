@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "houston-web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["node_modules/vite/bin/vite.js", "apps/desktop", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
+      "port": 5173
+    },
+    {
       "name": "design-preview",
       "runtimeExecutable": "node",
       "runtimeArgs": ["tools/preview-server.mjs", "4173"],

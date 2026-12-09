@@ -1396,6 +1396,7 @@ export class MemoryClient implements HoustonClient {
       this.touch(task);
       session.taskId = taskId;
       session.reportedStatus = 'working';
+      session.lastSeenAt = this.now();
       this.log({ eventType: 'task.claimed', source: 'agent', actorLabel: session.agentName, projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `${session.agentName} claimed ${this.toTask(task).displayId}` });
       this.commit();
       return true;
@@ -1404,6 +1405,7 @@ export class MemoryClient implements HoustonClient {
     reportProgress: (taskId: Id, sessionId: Id, note: string): void => {
       const task = this.storedTask(taskId);
       const session = this.data().sessions.find((s) => s.id === sessionId) ?? fail('not_found', 'Session not found.');
+      session.lastSeenAt = this.now();
       this.data().comments.push({ id: this.newId(), taskId, kind: 'progress', authorKind: 'agent', authorLabel: session.agentName, body: note, createdAt: this.now() });
       this.log({ eventType: 'agent.progress', source: 'agent', actorLabel: session.agentName, projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `${session.agentName} reported progress on ${this.toTask(task).displayId}` });
       this.commit();
@@ -1415,6 +1417,7 @@ export class MemoryClient implements HoustonClient {
       task.isBlocked = true;
       task.blockedReason = reason;
       session.reportedStatus = 'blocked';
+      session.lastSeenAt = this.now();
       this.touch(task);
       this.data().comments.push({ id: this.newId(), taskId, kind: 'blocker', authorKind: 'agent', authorLabel: session.agentName, body: reason, createdAt: this.now() });
       this.log({ eventType: 'agent.blocker', source: 'agent', actorLabel: session.agentName, projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `${session.agentName} reported a blocker on ${this.toTask(task).displayId}` });
@@ -1431,6 +1434,7 @@ export class MemoryClient implements HoustonClient {
       task.reviewSummary = summary;
       task.rank = rankBetween(this.lastRank('in_review', taskId), null);
       session.reportedStatus = 'awaiting_review';
+      session.lastSeenAt = this.now();
       this.touch(task);
       this.log({ eventType: 'task.submitted', source: 'agent', actorLabel: session.agentName, projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `${session.agentName} submitted ${this.toTask(task).displayId} for review` });
       this.commit();
@@ -1438,6 +1442,7 @@ export class MemoryClient implements HoustonClient {
 
     propose: (input: { projectId: Id; sessionId: Id; target: ContextProposal['target']; proposedContent: string; rationale?: string; baseContent?: string }): Id => {
       const session = this.data().sessions.find((s) => s.id === input.sessionId) ?? fail('not_found', 'Session not found.');
+      session.lastSeenAt = this.now();
       let baseContent = input.baseContent ?? '';
       if (input.target.kind === 'record') baseContent = input.baseContent ?? this.record(input.target.recordId).body;
       const proposal: StoredProposal = {
