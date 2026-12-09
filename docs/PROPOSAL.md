@@ -263,6 +263,7 @@ decision 5.
    stored in the OS credential store, with the limits in risk 3. Alternative: reuse the GitHub
    CLI login already on this machine, which sees check runs but carries broader `repo` scope.
    Also: is your work GitHub on github.com or a GitHub Enterprise Server?
+   *(Answered 2026-12-09: github.com.)*
 5. **Phase order** 0 → 1 → 2a → 3 → 2b → 4, or the spec's original 1 → 2 → 3 → 4?
 
 ## 10. Assumptions I will proceed on

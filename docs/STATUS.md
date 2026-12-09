@@ -98,6 +98,7 @@ repository files, the OS credential store and macOS are untouched.
 - **Rust unit tests are unrun.** Treat the domain rules as reviewed code, not tested code.
 - **One MCP question is open:** how the Rust SDK hands an authenticated caller to a tool
   handler. See [architecture.md](architecture.md).
+- **GitHub is github.com** for the first deployment. GitHub Enterprise Server is untested.
 - **GitHub fine-grained tokens** cannot read check runs or notifications. See
   [adr/0005-github-authentication.md](adr/0005-github-authentication.md).
 
