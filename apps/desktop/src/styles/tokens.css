@@ -1,0 +1,162 @@
+/*
+ * Houston design tokens.
+ *
+ * Components use these variables and never a raw colour or size. Light is the default;
+ * dark applies when the system asks for it, and either can be forced with
+ * data-theme="light" or data-theme="dark" on the root element.
+ *
+ * Colour is reserved for meaning. Neutral surfaces and text carry the interface; the
+ * status colours appear only where something has that status.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-sunken: #eff1f3;
+  --surface-hover: #f1f3f5;
+  --border: #e2e5e9;
+  --border-strong: #cdd2d8;
+
+  /* Text */
+  --text: #1a1d21;
+  --text-secondary: #505a65;
+  --text-tertiary: #68727d;
+  --text-on-accent: #ffffff;
+
+  /* Accent: interactive elements and focus only */
+  --accent: #2b62d9;
+  --accent-hover: #2253bd;
+  --accent-soft: #e8effc;
+
+  /* Status: each has a foreground for text and icons, and a soft background */
+  --status-blocked: #b8322f;
+  --status-blocked-soft: #fbeceb;
+  --status-attention: #8f5200;
+  --status-attention-soft: #fbf1df;
+  --status-review: #5d45c9;
+  --status-review-soft: #efecfb;
+  --status-ok: #1c7347;
+  --status-ok-soft: #e6f4ec;
+  --status-neutral: #505a65;
+  --status-neutral-soft: #eceff2;
+
+  /* Typography */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Spacing, on a 4px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shape */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+
+  /* Elevation: used sparingly, for things that float */
+  --shadow-popover: 0 4px 16px rgb(16 24 40 / 0.12), 0 0 0 1px rgb(16 24 40 / 0.05);
+
+  /* Layout */
+  --sidebar-width: 216px;
+  --control-height: 28px;
+
+  /* Motion: short and quiet */
+  --duration-fast: 80ms;
+  --duration-normal: 140ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0e1012;
+  --surface: #15181b;
+  --surface-sunken: #0b0d0e;
+  --surface-hover: #1c2024;
+  --border: #252a2f;
+  --border-strong: #363d44;
+
+  --text: #e7eaed;
+  --text-secondary: #a6b0ba;
+  --text-tertiary: #85909b;
+  --text-on-accent: #0e1012;
+
+  --accent: #7aa7ff;
+  --accent-hover: #98bbff;
+  --accent-soft: #1a2740;
+
+  --status-blocked: #f2807a;
+  --status-blocked-soft: #3a1b1a;
+  --status-attention: #e3a64a;
+  --status-attention-soft: #33250f;
+  --status-review: #ab9bff;
+  --status-review-soft: #241f42;
+  --status-ok: #62c492;
+  --status-ok-soft: #13291e;
+  --status-neutral: #a6b0ba;
+  --status-neutral-soft: #20252a;
+
+  --shadow-popover: 0 6px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #0e1012;
+    --surface: #15181b;
+    --surface-sunken: #0b0d0e;
+    --surface-hover: #1c2024;
+    --border: #252a2f;
+    --border-strong: #363d44;
+
+    --text: #e7eaed;
+    --text-secondary: #a6b0ba;
+    --text-tertiary: #85909b;
+    --text-on-accent: #0e1012;
+
+    --accent: #7aa7ff;
+    --accent-hover: #98bbff;
+    --accent-soft: #1a2740;
+
+    --status-blocked: #f2807a;
+    --status-blocked-soft: #3a1b1a;
+    --status-attention: #e3a64a;
+    --status-attention-soft: #33250f;
+    --status-review: #ab9bff;
+    --status-review-soft: #241f42;
+    --status-ok: #62c492;
+    --status-ok-soft: #13291e;
+    --status-neutral: #a6b0ba;
+    --status-neutral-soft: #20252a;
+
+    --shadow-popover: 0 6px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+  }
+}

@@ -47,6 +47,10 @@ on a running application.
 
 ## Known limitations
 
+- **The design preview is a static mock-up**, not the application. `design/preview.html`
+  shows the Overview page with invented data to review the visual language. It was checked
+  in a browser in light and dark themes at 1360 and 900 pixels wide. At phone width the
+  project table scrolls sideways inside its card; a phone layout is not designed yet.
 - **macOS is untested.** Nothing has been built or run on macOS.
 - **The schema tests use Node's SQLite, the application will use the SQLite bundled with
   `rusqlite`.** Both are recent SQLite 3 releases and the schema uses no version-specific

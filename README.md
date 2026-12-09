@@ -33,6 +33,8 @@ crates/houston-core/     Domain rules, services, persistence. No UI dependency.
   migrations/            SQL schema for the workspace and registry databases
   src/domain/            Pure rules: authorization, task lifecycle, ranking, value arithmetic
   src/persistence/sql/   Named SQL statements shared by the core and the schema tests
+apps/desktop/src/styles/ Design tokens and base component styles
+design/preview.html      Static mock-up of the Overview page, for reviewing the design
 tools/schema-tests/      Schema verification (Node built-ins only)
 docs/                    Architecture, security model, MCP reference, decisions, status
 ```
@@ -56,6 +58,7 @@ npm run test:schema              # schema, constraints, triggers, concurrent cla
 cargo check --all-targets        # type-check the core crate and its tests
 cargo clippy --all-targets -- -D warnings
 cargo test                       # needs a linker (the C++ Build Tools on Windows)
+node tools/preview-server.mjs    # static design preview at http://127.0.0.1:4173/
 ```
 
 ## Documentation

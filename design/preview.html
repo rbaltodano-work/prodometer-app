@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Houston design preview</title>
+<link rel="stylesheet" href="../apps/desktop/src/styles/tokens.css">
+<link rel="stylesheet" href="../apps/desktop/src/styles/base.css">
+<style>
+  /* Preview-only chrome. Not part of the application styles. */
+  .preview-banner {
+    display: flex; align-items: center; gap: var(--space-3);
+    padding: var(--space-1) var(--space-4);
+    border-bottom: 1px solid var(--border);
+    background: var(--status-attention-soft); color: var(--status-attention);
+    font-size: var(--text-sm);
+  }
+  .preview-banner .button { margin-left: auto; height: 22px; }
+  .preview-frame { height: calc(100% - 31px); }
+</style>
+</head>
+<body>
+
+<!--
+  Static preview of the Overview page, used to review the design language before the
+  application exists. Every name and number below is invented sample data.
+-->
+
+<div class="preview-banner">
+  Static design preview with invented sample data. Nothing here is functional.
+  <button class="button" id="theme-toggle" type="button">Switch theme</button>
+</div>
+
+<div class="app preview-frame">
+  <nav class="sidebar" aria-label="Primary">
+    <button class="workspace-switch" type="button">
+      <span class="workspace-mark" aria-hidden="true">W</span>
+      Work
+    </button>
+
+    <ul class="nav">
+      <li><a class="nav-item" href="#" aria-current="page">Overview</a></li>
+      <li><a class="nav-item" href="#">Projects</a></li>
+      <li><a class="nav-item" href="#">Tasks</a></li>
+      <li><a class="nav-item" href="#">Activity</a></li>
+      <li><a class="nav-item" href="#">Inbox <span class="count count-attention" aria-label="4 open items">4</span></a></li>
+      <li><a class="nav-item" href="#">Settings</a></li>
+    </ul>
+
+    <div>
+      <div class="nav-heading">Projects</div>
+      <ul class="nav">
+        <li><a class="nav-item" href="#">Parcel Atlas</a></li>
+        <li><a class="nav-item" href="#">Outage Desk</a></li>
+        <li><a class="nav-item" href="#">Meter Ledger</a></li>
+        <li><a class="nav-item" href="#">Crew Board</a></li>
+      </ul>
+    </div>
+
+    <div class="sidebar-foot">MCP listening on 127.0.0.1</div>
+  </nav>
+
+  <main class="main">
+    <header class="page-header">
+      <h1 class="page-title">Overview</h1>
+      <span class="page-summary">Since you were last here, 14 hours ago: 9 events, 2 need you</span>
+      <div class="actions">
+        <button class="button button-quiet" type="button">Capture request</button>
+        <button class="button button-primary" type="button">New task</button>
+      </div>
+    </header>
+
+    <div class="page-body">
+      <div class="widget-grid">
+
+        <section class="widget widget-wide" aria-labelledby="w-projects">
+          <div class="widget-header">
+            <h2 class="widget-title" id="w-projects">Projects</h2>
+            <a class="link" href="#">All projects</a>
+          </div>
+          <div class="widget-body">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th>Status</th>
+                  <th>Progress</th>
+                  <th class="num">Open</th>
+                  <th class="num">In review</th>
+                  <th class="num optional">Agents</th>
+                  <th class="optional">Next milestone</th>
+                  <th class="optional">Last commit</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <div class="row-title">Parcel Atlas</div>
+                    <div class="row-sub">Map and manage land-rights records</div>
+                  </td>
+                  <td><span class="badge badge-accent">Active</span></td>
+                  <td>
+                    <div class="progress" title="2 of 5 milestones complete, weighted">
+                      <div class="progress-track"><div class="progress-fill" style="width:45%"></div></div>
+                      <span class="progress-value">45%</span>
+                    </div>
+                    <div class="row-sub">2 of 5 milestones, weighted</div>
+                  </td>
+                  <td class="num">18</td>
+                  <td class="num"><span class="count count-attention">2</span></td>
+                  <td class="num optional">3</td>
+                  <td class="optional">County import <span class="faint">· 16 Dec</span></td>
+                  <td class="optional muted">40 min ago</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="row-title">Outage Desk</div>
+                    <div class="row-sub">Dispatcher view of open incidents</div>
+                  </td>
+                  <td><span class="badge badge-accent">Active</span> <span class="badge badge-blocked">1 blocked</span></td>
+                  <td>
+                    <div class="progress" title="Entered manually">
+                      <div class="progress-track"><div class="progress-fill" style="width:70%"></div></div>
+                      <span class="progress-value">70%</span>
+                    </div>
+                    <div class="row-sub">Entered manually</div>
+                  </td>
+                  <td class="num">7</td>
+                  <td class="num">0</td>
+                  <td class="num optional">1</td>
+                  <td class="optional">Pilot with night shift <span class="faint">· 9 Jan</span></td>
+                  <td class="optional muted">Yesterday</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="row-title">Meter Ledger</div>
+                    <div class="row-sub">Reconcile meter reads against billing</div>
+                  </td>
+                  <td><span class="badge">Planning</span></td>
+                  <td>
+                    <div class="progress">
+                      <div class="progress-track"></div>
+                      <span class="progress-value">—</span>
+                    </div>
+                    <div class="row-sub">No progress entered yet</div>
+                  </td>
+                  <td class="num">4</td>
+                  <td class="num">0</td>
+                  <td class="num optional">0</td>
+                  <td class="optional faint">None defined</td>
+                  <td class="optional faint">No repository</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="row-title">Crew Board</div>
+                    <div class="row-sub">Weekly crew scheduling</div>
+                  </td>
+                  <td><span class="badge badge-ok">Maintenance</span></td>
+                  <td>
+                    <div class="progress" title="31 of 33 current tasks done; not an estimate of total project completion">
+                      <div class="progress-track"><div class="progress-fill" style="width:93%"></div></div>
+                      <span class="progress-value">93%</span>
+                    </div>
+                    <div class="row-sub">31 of 33 current tasks done</div>
+                  </td>
+                  <td class="num">2</td>
+                  <td class="num"><span class="count count-attention">1</span></td>
+                  <td class="num optional">0</td>
+                  <td class="optional faint">None defined</td>
+                  <td class="optional muted">6 days ago</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="widget" aria-labelledby="w-priorities">
+          <div class="widget-header">
+            <h2 class="widget-title" id="w-priorities">Priorities</h2>
+            <a class="link" href="#">Board</a>
+          </div>
+          <div class="widget-body">
+            <ul class="rows">
+              <li class="row">
+                <span class="task-id">ATLAS-41</span>
+                <div class="row-main">
+                  <div class="row-title">Parcel boundary snapping on import</div>
+                  <div class="row-sub">Parcel Atlas · submitted by map-agent</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-review">Awaiting review</span></div>
+              </li>
+              <li class="row">
+                <span class="task-id">DESK-12</span>
+                <div class="row-main">
+                  <div class="row-title">Incident feed authentication</div>
+                  <div class="row-sub">Outage Desk · waiting on service account</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-blocked">Blocked</span><span class="badge badge-attention">Overdue 2d</span></div>
+              </li>
+              <li class="row">
+                <span class="task-id">ATLAS-38</span>
+                <div class="row-main">
+                  <div class="row-title">County import: validation report</div>
+                  <div class="row-sub">Parcel Atlas</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-attention">Urgent</span><span class="badge badge-plain">Due in 3d</span></div>
+              </li>
+              <li class="row">
+                <span class="task-id">CREW-33</span>
+                <div class="row-main">
+                  <div class="row-title">Holiday schedule template</div>
+                  <div class="row-sub">Crew Board · submitted by you</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-review">Awaiting review</span></div>
+              </li>
+              <li class="row">
+                <span class="task-id">ATLAS-44</span>
+                <div class="row-main">
+                  <div class="row-title">Settings: layer visibility defaults</div>
+                  <div class="row-sub">Parcel Atlas</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-plain">High</span></div>
+              </li>
+            </ul>
+          </div>
+          <div class="widget-note">Ranked by fixed rules: review, blocked, overdue, urgent, due within 7 days, high priority.</div>
+        </section>
+
+        <section class="widget" aria-labelledby="w-inbox">
+          <div class="widget-header">
+            <h2 class="widget-title" id="w-inbox">Needs you</h2>
+            <span class="count count-attention">4</span>
+            <a class="link" href="#">Inbox</a>
+          </div>
+          <div class="widget-body">
+            <ul class="rows">
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">Approve change to AGENTS.md</div>
+                  <div class="row-sub">Parcel Atlas · api repository · proposed by backend-agent</div>
+                </div>
+                <div class="row-meta"><button class="button" type="button">Review diff</button></div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">2 tasks awaiting your review</div>
+                  <div class="row-sub">ATLAS-41, CREW-33</div>
+                </div>
+                <div class="row-meta"><button class="button" type="button">Open</button></div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">Blocker reported on DESK-12</div>
+                  <div class="row-sub">"Service account request not yet granted"</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-blocked">Blocked</span></div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">Claim held by a stale session</div>
+                  <div class="row-sub">ATLAS-39 · settings-agent last reported 3 hours ago</div>
+                </div>
+                <div class="row-meta"><button class="button" type="button">Release</button></div>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="widget widget-third" aria-labelledby="w-agents">
+          <div class="widget-header">
+            <h2 class="widget-title" id="w-agents">Agents</h2>
+          </div>
+          <div class="widget-body">
+            <ul class="rows">
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">map-agent</div>
+                  <div class="row-sub">Parcel Atlas · ATLAS-41 · reported 4 min ago</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-review">Awaiting review</span></div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">backend-agent</div>
+                  <div class="row-sub">Parcel Atlas · ATLAS-38 · reported 1 min ago</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-accent">Working</span></div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">feed-agent</div>
+                  <div class="row-sub">Outage Desk · DESK-12 · reported 9 min ago</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-blocked">Blocked</span></div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">settings-agent</div>
+                  <div class="row-sub">Parcel Atlas · ATLAS-39 · last reported 3 h ago</div>
+                </div>
+                <div class="row-meta"><span class="badge badge-stale">Stale</span></div>
+              </li>
+            </ul>
+          </div>
+          <div class="widget-note">Status is what each agent reported. Houston does not observe agents directly.</div>
+        </section>
+
+        <section class="widget widget-third" aria-labelledby="w-activity">
+          <div class="widget-header">
+            <h2 class="widget-title" id="w-activity">Recent activity</h2>
+            <a class="link" href="#">Timeline</a>
+          </div>
+          <div class="widget-body">
+            <ul class="rows">
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">map-agent submitted ATLAS-41 for review</div>
+                  <div class="row-sub">Agent · 4 min ago</div>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">3 commits on main in atlas-web</div>
+                  <div class="row-sub">Git · 40 min ago</div>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">backend-agent proposed a change to AGENTS.md</div>
+                  <div class="row-sub">Agent · 1 h ago</div>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">You approved ATLAS-36</div>
+                  <div class="row-sub">You · yesterday</div>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row-main">
+                  <div class="row-title">Milestone complete: Parcel search</div>
+                  <div class="row-sub">You · yesterday</div>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="widget widget-third" aria-labelledby="w-value">
+          <div class="widget-header">
+            <h2 class="widget-title" id="w-value">Business value</h2>
+            <span class="faint">2027</span>
+          </div>
+          <div class="figures">
+            <div>
+              <div class="figure-label">Verified savings</div>
+              <div class="figure-value">$12,000</div>
+              <div class="figure-sub">1 entry with evidence</div>
+            </div>
+            <div>
+              <div class="figure-label">Projected benefit</div>
+              <div class="figure-value">$90,000</div>
+              <div class="figure-sub">3 entries, not verified</div>
+            </div>
+            <div>
+              <div class="figure-label">Cost to date</div>
+              <div class="figure-value">$5,000</div>
+              <div class="figure-sub">Actual internal expense</div>
+            </div>
+            <div>
+              <div class="figure-label">Vendor alternative</div>
+              <div class="figure-value">$262,000</div>
+              <div class="figure-sub">Quote, for reference</div>
+            </div>
+          </div>
+          <div class="widget-note">Projected and verified amounts are never added together. A vendor quote is a comparison, not a saving.</div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  // Preview-only: cycle the forced theme so both can be checked.
+  document.getElementById('theme-toggle').addEventListener('click', function () {
+    var root = document.documentElement;
+    var dark = root.getAttribute('data-theme') === 'dark' ||
+      (!root.hasAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  });
+</script>
+</body>
+</html>
