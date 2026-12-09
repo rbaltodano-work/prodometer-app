@@ -5,58 +5,67 @@
  * dark applies when the system asks for it, and either can be forced with
  * data-theme="light" or data-theme="dark" on the root element.
  *
+ * The look: neutral surfaces, soft rounded shapes and room to breathe. Cards stand apart
+ * from the page by shade and a faint shadow rather than by heavy borders. A selected item
+ * is a neutral fill, not a coloured one.
+ *
  * Colour is reserved for meaning. Neutral surfaces and text carry the interface; the
- * status colours appear only where something has that status.
+ * accent marks the one main action and focus; the status colours appear only where
+ * something has that status.
  */
 
 :root {
   color-scheme: light;
 
-  /* Surfaces */
-  --bg: #f6f7f8;
+  /* Surfaces: white cards on a pale grey page */
+  --bg: #f1f2f4;
   --surface: #ffffff;
-  --surface-sunken: #eff1f3;
-  --surface-hover: #f1f3f5;
-  --border: #e2e5e9;
-  --border-strong: #cdd2d8;
+  --surface-sunken: #e9ebee;
+  --surface-hover: #e7e9ec;
+  --surface-selected: #e1e4e8;
+  --surface-hover-on-card: #f4f5f7;
+  --border: #e6e8eb;
+  --border-strong: #d3d7dc;
 
   /* Text */
-  --text: #1a1d21;
-  --text-secondary: #505a65;
-  --text-tertiary: #68727d;
+  --text: #18191c;
+  --text-secondary: #50545c;
+  --text-tertiary: #686c75;
   --text-on-accent: #ffffff;
 
-  /* Accent: interactive elements and focus only */
-  --accent: #2b62d9;
-  --accent-hover: #2253bd;
-  --accent-soft: #e8effc;
+  /* Accent. --accent is for text, icons and focus; --accent-fill is behind white text. */
+  --accent: #2563eb;
+  --accent-fill: #2563eb;
+  --accent-fill-hover: #1d55d4;
+  --accent-soft: #e8effd;
 
   /* Status: each has a foreground for text and icons, and a soft background */
   --status-blocked: #b8322f;
-  --status-blocked-soft: #fbeceb;
+  --status-blocked-soft: #fcedec;
   --status-attention: #8f5200;
-  --status-attention-soft: #fbf1df;
+  --status-attention-soft: #fcf2e1;
   --status-review: #5d45c9;
-  --status-review-soft: #efecfb;
+  --status-review-soft: #f0edfc;
   --status-ok: #1c7347;
-  --status-ok-soft: #e6f4ec;
-  --status-neutral: #505a65;
-  --status-neutral-soft: #eceff2;
+  --status-ok-soft: #e7f5ed;
+  --status-neutral: #50545c;
+  --status-neutral-soft: #eceef1;
 
   /* Typography */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-base: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 22px;
   --leading-tight: 1.25;
   --leading-normal: 1.45;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --tracking-tight: -0.01em;
 
   /* Spacing, on a 4px grid */
   --space-1: 4px;
@@ -66,19 +75,26 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
 
-  /* Shape */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  /* Shape: soft corners; controls are pills */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
   --radius-full: 999px;
 
-  /* Elevation: used sparingly, for things that float */
-  --shadow-popover: 0 4px 16px rgb(16 24 40 / 0.12), 0 0 0 1px rgb(16 24 40 / 0.05);
+  /* Elevation. Cards get a faint ring and a wide, soft shadow; popovers float higher. */
+  --shadow-card: 0 0 0 1px rgb(16 24 40 / 0.04), 0 1px 2px rgb(16 24 40 / 0.04),
+    0 8px 24px rgb(16 24 40 / 0.04);
+  --shadow-control: 0 1px 2px rgb(16 24 40 / 0.06);
+  --shadow-popover: 0 12px 32px rgb(16 24 40 / 0.12), 0 0 0 1px rgb(16 24 40 / 0.05);
 
   /* Layout */
-  --sidebar-width: 216px;
-  --control-height: 28px;
+  --sidebar-width: 232px;
+  --control-height: 34px;
+  --nav-item-height: 36px;
+  --icon-size: 18px;
+  --icon-stroke: 1.5;
 
   /* Motion: short and quiet */
   --duration-fast: 80ms;
@@ -86,71 +102,89 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
+/*
+ * Dark: a neutral charcoal, not a blue-black. Surfaces step lighter as they come forward,
+ * and a card's top edge carries a faint highlight.
+ * The same values appear twice below, once for the forced theme and once for the system
+ * preference. Change both together.
+ */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0e1012;
-  --surface: #15181b;
-  --surface-sunken: #0b0d0e;
-  --surface-hover: #1c2024;
-  --border: #252a2f;
-  --border-strong: #363d44;
+  --bg: #141416;
+  --surface: #1c1c1f;
+  --surface-sunken: #111113;
+  --surface-hover: #232326;
+  --surface-selected: #2b2b2f;
+  --surface-hover-on-card: #252528;
+  --border: #2a2a2e;
+  --border-strong: #3a3a3f;
 
-  --text: #e7eaed;
-  --text-secondary: #a6b0ba;
-  --text-tertiary: #85909b;
-  --text-on-accent: #0e1012;
+  --text: #ededef;
+  --text-secondary: #a8a8ae;
+  --text-tertiary: #8c8c93;
+  --text-on-accent: #ffffff;
 
-  --accent: #7aa7ff;
-  --accent-hover: #98bbff;
-  --accent-soft: #1a2740;
+  --accent: #7fa8ff;
+  --accent-fill: #2b63e0;
+  --accent-fill-hover: #3a70ea;
+  --accent-soft: #1b2540;
 
   --status-blocked: #f2807a;
-  --status-blocked-soft: #3a1b1a;
+  --status-blocked-soft: #361c1b;
   --status-attention: #e3a64a;
-  --status-attention-soft: #33250f;
+  --status-attention-soft: #33260f;
   --status-review: #ab9bff;
-  --status-review-soft: #241f42;
+  --status-review-soft: #252040;
   --status-ok: #62c492;
-  --status-ok-soft: #13291e;
-  --status-neutral: #a6b0ba;
-  --status-neutral-soft: #20252a;
+  --status-ok-soft: #142a1f;
+  --status-neutral: #a8a8ae;
+  --status-neutral-soft: #26262a;
 
-  --shadow-popover: 0 6px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.04),
+    0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-control: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.07);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --bg: #0e1012;
-    --surface: #15181b;
-    --surface-sunken: #0b0d0e;
-    --surface-hover: #1c2024;
-    --border: #252a2f;
-    --border-strong: #363d44;
+    --bg: #141416;
+    --surface: #1c1c1f;
+    --surface-sunken: #111113;
+    --surface-hover: #232326;
+    --surface-selected: #2b2b2f;
+    --surface-hover-on-card: #252528;
+    --border: #2a2a2e;
+    --border-strong: #3a3a3f;
 
-    --text: #e7eaed;
-    --text-secondary: #a6b0ba;
-    --text-tertiary: #85909b;
-    --text-on-accent: #0e1012;
+    --text: #ededef;
+    --text-secondary: #a8a8ae;
+    --text-tertiary: #8c8c93;
+    --text-on-accent: #ffffff;
 
-    --accent: #7aa7ff;
-    --accent-hover: #98bbff;
-    --accent-soft: #1a2740;
+    --accent: #7fa8ff;
+    --accent-fill: #2b63e0;
+    --accent-fill-hover: #3a70ea;
+    --accent-soft: #1b2540;
 
     --status-blocked: #f2807a;
-    --status-blocked-soft: #3a1b1a;
+    --status-blocked-soft: #361c1b;
     --status-attention: #e3a64a;
-    --status-attention-soft: #33250f;
+    --status-attention-soft: #33260f;
     --status-review: #ab9bff;
-    --status-review-soft: #241f42;
+    --status-review-soft: #252040;
     --status-ok: #62c492;
-    --status-ok-soft: #13291e;
-    --status-neutral: #a6b0ba;
-    --status-neutral-soft: #20252a;
+    --status-ok-soft: #142a1f;
+    --status-neutral: #a8a8ae;
+    --status-neutral-soft: #26262a;
 
-    --shadow-popover: 0 6px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+    --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.04),
+      0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-control: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.07);
   }
 }
 

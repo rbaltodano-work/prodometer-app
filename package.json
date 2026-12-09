@@ -7,7 +7,15 @@
   "engines": {
     "node": ">=24"
   },
+  "workspaces": [
+    "apps/desktop"
+  ],
   "scripts": {
-    "test:schema": "node --test tools/schema-tests/"
+    "dev": "npm run dev -w @houston/desktop",
+    "build": "npm run build -w @houston/desktop",
+    "typecheck": "npm run typecheck -w @houston/desktop",
+    "test": "npm run test:schema && npm run test -w @houston/desktop",
+    "test:schema": "node --test tools/schema-tests/",
+    "test:ui": "npm run test -w @houston/desktop"
   }
 }
