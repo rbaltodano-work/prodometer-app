@@ -1,0 +1,15 @@
+[package]
+name = "houston-core"
+description = "Houston domain rules, application services and persistence. No UI or Tauri dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Dependencies are intentionally empty for now: the domain layer is std-only so it
+# type-checks without a linker or network access. Persistence (rusqlite), serde and
+# the integrations are added when the native toolchain is available.
+[dependencies]
