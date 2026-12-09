@@ -1,0 +1,13 @@
+{
+  "name": "houston",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Houston: local-first mission control for engineers coordinating projects and AI coding agents.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test:schema": "node --test tools/schema-tests/"
+  }
+}
