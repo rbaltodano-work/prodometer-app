@@ -11,7 +11,7 @@ This branch has no history in common with `main`. Do not merge it.
 | `npm-cache/` | Every package in `package-lock.json`, including the Windows x64 native packages | `npm ci --cache npm-cache --os=win32 --cpu=x64`, then again for macOS |
 | `cargo-vendor/` | Source of every crate in `Cargo.lock` | `cargo vendor --locked` |
 
-Made on 2026-12-10 from `main` at 0d461eb.
+Made on 2026-12-10 from `main` at 883c2f0.
 
 ## Use
 
