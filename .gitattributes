@@ -1,0 +1,2 @@
+# Byte-exact: npm and cargo verify these files by hash. Never convert line endings.
+* -text
