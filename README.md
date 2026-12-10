@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-light.svg">
+  <img src="docs/brand/logo-dark.svg" alt="" width="64">
+</picture>
+
 # Prodometer
 
 Local-first mission control for an engineer who runs several software projects and several
