@@ -217,6 +217,41 @@ pub fn check_submit_for_review(actor: &Actor, task: &TaskFacts) -> Result<(), Ru
     }
 }
 
+/// May `actor` create a task in `status` in this project?
+///
+/// The human may start a task in Backlog, To Do or In Progress. An agent may add work to
+/// Backlog or To Do and must then claim it like any other task.
+pub fn check_create(
+    actor: &Actor,
+    project_id: &str,
+    project_archived: bool,
+    status: TaskStatus,
+) -> Result<(), RuleViolation> {
+    actor.require_project_write(project_id)?;
+    if project_archived {
+        return Err(RuleViolation::invalid_state("Restore the project before adding tasks to it."));
+    }
+    let allowed: &[TaskStatus] = match actor {
+        Actor::Human => &[TaskStatus::Backlog, TaskStatus::Todo, TaskStatus::InProgress],
+        Actor::Agent(_) => &[TaskStatus::Backlog, TaskStatus::Todo],
+        Actor::Integration { .. } | Actor::System => {
+            return Err(RuleViolation::forbidden("creating tasks is not available to this actor"));
+        }
+    };
+    if allowed.contains(&status) {
+        Ok(())
+    } else {
+        Err(RuleViolation::invalid_input("status", format!("A new task cannot start in {}.", status.label())))
+    }
+}
+
+/// Editing a task's details, reordering it, assigning it to oneself, changing its
+/// checklist or dependencies, or deleting it. These are the human's board operations.
+pub fn check_edit(actor: &Actor, task: &TaskFacts) -> Result<(), RuleViolation> {
+    actor.require_project_write(&task.project_id)?;
+    actor.require_human("editing a task")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewDecision {
     /// Accept the work. The task becomes Done.
@@ -377,6 +412,35 @@ mod tests {
         assert!(check_submit_for_review(&me, &held_by("s1", TaskStatus::InReview)).is_err());
         assert!(check_submit_for_review(&me, &held_by("s1", TaskStatus::Todo)).is_err());
         assert!(check_submit_for_review(&me, &held_by("s2", TaskStatus::InProgress)).is_err());
+    }
+
+    #[test]
+    fn agents_add_tasks_to_backlog_or_to_do_only() {
+        let me = standard_agent("s1");
+        assert!(check_create(&me, "p1", false, TaskStatus::Todo).is_ok());
+        assert!(check_create(&me, "p1", false, TaskStatus::Backlog).is_ok());
+        assert_eq!(
+            check_create(&me, "p1", false, TaskStatus::InProgress).unwrap_err().code(),
+            "invalid_input"
+        );
+        assert!(check_create(&Actor::Human, "p1", false, TaskStatus::InProgress).is_ok());
+        for status in [TaskStatus::InReview, TaskStatus::Done] {
+            assert!(check_create(&Actor::Human, "p1", false, status).is_err());
+        }
+        assert_eq!(
+            check_create(&Actor::Human, "p1", true, TaskStatus::Todo).unwrap_err().code(),
+            "invalid_state"
+        );
+        let reader = agent(Some("s1"), AgentAccess::ReadOnly, ProjectScope::All);
+        assert_eq!(check_create(&reader, "p1", false, TaskStatus::Todo).unwrap_err().code(), "forbidden");
+        assert!(check_create(&Actor::System, "p1", false, TaskStatus::Todo).is_err());
+    }
+
+    #[test]
+    fn only_the_human_edits_a_task() {
+        let mine = held_by("s1", TaskStatus::InProgress);
+        assert!(check_edit(&Actor::Human, &mine).is_ok());
+        assert!(check_edit(&standard_agent("s1"), &mine).is_err());
     }
 
     #[test]

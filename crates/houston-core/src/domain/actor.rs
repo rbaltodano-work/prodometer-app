@@ -36,6 +36,10 @@ impl ActorKind {
             Self::System => "system",
         }
     }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Human, Self::Agent, Self::Integration, Self::System].into_iter().find(|k| k.as_str() == text)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
