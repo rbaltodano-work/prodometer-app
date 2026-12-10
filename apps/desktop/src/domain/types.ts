@@ -1,7 +1,7 @@
 // Shapes that cross the boundary between the interface and the backend.
 //
 // These are written by hand for now and mirror the database schema in
-// crates/houston-core/migrations. Once the Rust services exist they will be generated
+// crates/prodometer-core/migrations. Once the Rust services exist they will be generated
 // from the Rust types, and this file will be replaced by the generated one.
 
 export type Id = string;
@@ -61,6 +61,58 @@ export interface Repository {
   createdAt: Timestamp;
 }
 
+/**
+ * What Git says about a linked repository's folder, read when asked and never stored.
+ * `state` says whether it could be read:
+ *   ok              read; the fields below are filled in
+ *   no_folder       the link has a remote address but no folder on this computer
+ *   missing         no folder at the linked path
+ *   not_repository  a folder, but not inside a Git repository
+ *   unsafe          Git refused it as owned by another user (safe.directory)
+ *   git_missing     no `git` program on this computer
+ *   unavailable     this backend cannot read Git (a static build of the browser preview)
+ *   error           Git failed for another reason; `message` says what it said
+ */
+export type RepositoryState = 'ok' | 'no_folder' | 'missing' | 'not_repository' | 'unsafe' | 'git_missing' | 'unavailable' | 'error';
+
+export interface RepositoryCommit {
+  hash: string;
+  shortHash: string;
+  /** Parent hashes, first parent first; two or more for a merge. Drawn as the history graph. */
+  parents: string[];
+  subject: string;
+  /** The message after the subject line; empty when there is none. */
+  body: string;
+  author: string;
+  committedAt: Timestamp;
+  /** Against the first parent, so a merge counts what it brought in. Binary files add no lines. */
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+}
+
+export interface RepositoryStatus {
+  repositoryId: Id;
+  state: RepositoryState;
+  /** Why it could not be read, in words fit to show; null when `state` is ok. */
+  message: string | null;
+  checkedAt: Timestamp;
+  /** The repository's top folder, which may be above the linked one. */
+  root: string | null;
+  /** The checked-out branch; null when the head is detached or nothing was read. */
+  branch: string | null;
+  headHash: string | null;
+  upstream: { name: string; ahead: number; behind: number } | null;
+  /** Files with uncommitted changes, by kind. A file can be both staged and unstaged. */
+  changes: { staged: number; unstaged: number; untracked: number; conflicted: number } | null;
+  /** Newest first. */
+  recentCommits: RepositoryCommit[];
+  /** The `origin` remote as Git has it, with any user name or password removed. */
+  remoteUrl: string | null;
+  /** The branch `origin/HEAD` points to, when Git knows it. */
+  defaultBranch: string | null;
+}
+
 export interface Milestone {
   id: Id;
   projectId: Id;
@@ -85,6 +137,8 @@ export interface ProjectSummary {
   openTasks: number;
   inReview: number;
   blocked: number;
+  /** Open tasks whose due date is before today. */
+  overdue: number;
   /** Sessions currently working, blocked or awaiting review. Stale sessions are not counted. */
   activeAgents: number;
   repositoryCount: number;
@@ -261,7 +315,54 @@ export interface ContextRecord {
   updatedAt: Timestamp;
 }
 
-export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'conflicted' | 'withdrawn';
+/**
+ * A Markdown file in a linked repository, shown on the Context tab. The file on disk is
+ * the document: Prodometer keeps only where it is and what it last saw (the
+ * `context_document` table), never a copy to edit.
+ */
+export interface ContextDocument {
+  id: Id;
+  projectId: Id;
+  repositoryId: Id;
+  repositoryName: string;
+  /** Repository-relative, forward slashes. */
+  path: string;
+  /** `agents_md` for an instruction file at the repository root (AGENTS.md, CLAUDE.md). */
+  kind: 'agents_md' | 'document';
+  /** Shown because of where it is (instruction file, README.md, docs/), not because it was added by hand. */
+  automatic: boolean;
+  isMissing: boolean;
+  size: number | null;
+  /** When the file last changed on disk. */
+  modifiedAt: Timestamp | null;
+  lastCheckedAt: Timestamp | null;
+  /** Read from the file when the list was made; null when it was not read (missing, or no dev server). */
+  outline: DocumentOutline | null;
+}
+
+/** The shape of a Markdown file, for showing it as a page. Read from the file each time; never stored. */
+export interface DocumentOutline {
+  /** The first level-one heading, as plain text. */
+  title: string | null;
+  /** The first paragraph of running text, shortened. */
+  summary: string | null;
+  /** The level-two headings, in order (the first few). */
+  headings: string[];
+  /** Other Markdown files in the same repository that this one links to or names, repository-relative. */
+  links: string[];
+}
+
+/** The text of a repository document, as it is on disk now. */
+export interface ContextDocumentContent {
+  document: ContextDocument;
+  /** The file's text with LF line endings. Saving restores the file's own line endings. */
+  content: string;
+  /** Hash of the file's bytes; a save must name it, so a change made elsewhere is never overwritten. */
+  hash: string;
+  lineEndings: 'lf' | 'crlf';
+}
+
+export type ProposalStatus ='pending' | 'approved' | 'rejected' | 'conflicted' | 'withdrawn';
 
 export interface ContextProposal {
   id: Id;
@@ -429,6 +530,24 @@ export interface Overview {
   value: ValueSummary;
 }
 
+// ---- Search ---------------------------------------------------------------
+
+export type SearchKind = 'project' | 'task' | 'communication' | 'context';
+
+/** One thing that matched a search. */
+export interface SearchResult {
+  kind: SearchKind;
+  id: Id;
+  /** The project it belongs to; null for a communication not filed under a project. */
+  projectId: Id | null;
+  projectName: string | null;
+  /** A task's identifier (`ATLAS-12`) or a project's key (`ATLAS`); otherwise null. */
+  displayId: string | null;
+  title: string;
+  /** Where the words were found when that was not the title, otherwise the start of the text. One line. */
+  excerpt: string;
+}
+
 // ---- Capabilities ---------------------------------------------------------
 
 /** What the connected backend can do. The interface hides or explains what is missing. */
@@ -438,4 +557,6 @@ export interface Capabilities {
   github: boolean;
   mcp: boolean;
   repositoryFiles: boolean;
+  /** Where this backend keeps its data, as a path the person can find, or null if it is not a folder (browser local storage). */
+  dataLocation: string | null;
 }

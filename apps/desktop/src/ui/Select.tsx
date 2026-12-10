@@ -31,13 +31,22 @@ interface SelectProps<T extends string> {
   className?: string;
   style?: CSSProperties;
   disabled?: boolean;
+  /** Hover text on the trigger. */
+  title?: string;
+  /**
+   * The trigger shows only the chosen option's icon, with no chevron; the label is still
+   * read out. Give the field an `aria-label`.
+   */
+  iconOnly?: boolean;
+  /** Which edge of the trigger the menu lines up with. */
+  align?: 'start' | 'end';
 }
 
 const GAP = 4; // between the trigger and the menu
 const MARGIN = 8; // between the menu and the window's edge
 const TYPEAHEAD_MS = 600;
 
-export function Select<T extends string>({ value, options, onChange, placeholder, className, style, disabled, 'aria-label': ariaLabel }: SelectProps<T>) {
+export function Select<T extends string>({ value, options, onChange, placeholder, className, style, disabled, title, iconOnly, align = 'start', 'aria-label': ariaLabel }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [active, setActive] = useState(-1);
@@ -153,8 +162,9 @@ export function Select<T extends string>({ value, options, onChange, placeholder
     menu.style.top = up ? 'auto' : `${r.bottom + GAP}px`;
     menu.style.bottom = up ? `${window.innerHeight - r.top + GAP}px` : 'auto';
     const width = menu.offsetWidth;
-    menu.style.left = `${Math.max(MARGIN, Math.min(r.left, window.innerWidth - width - MARGIN))}px`;
-  }, []);
+    const left = align === 'end' ? r.right - width : r.left;
+    menu.style.left = `${Math.max(MARGIN, Math.min(left, window.innerWidth - width - MARGIN))}px`;
+  }, [align]);
 
   useLayoutEffect(() => {
     if (open) place();
@@ -196,9 +206,10 @@ export function Select<T extends string>({ value, options, onChange, placeholder
       <button
         ref={triggerRef}
         type="button"
-        className={['select', 'select-trigger', className].filter(Boolean).join(' ')}
+        className={['select', 'select-trigger', iconOnly ? 'select-icon-only' : null, className].filter(Boolean).join(' ')}
         style={style}
         disabled={disabled}
+        title={title}
         role="combobox"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
@@ -213,8 +224,10 @@ export function Select<T extends string>({ value, options, onChange, placeholder
         onPointerDown={(event) => event.stopPropagation()}
       >
         {chosen?.icon ? <chosen.icon className="select-icon" aria-hidden="true" /> : null}
-        <span className={chosen ? 'select-value' : 'select-value select-placeholder'}>{chosen?.label ?? placeholder ?? ''}</span>
-        <ChevronDown className="select-chevron" aria-hidden="true" />
+        <span className={[chosen ? 'select-value' : 'select-value select-placeholder', iconOnly ? 'visually-hidden' : null].filter(Boolean).join(' ')}>
+          {chosen?.label ?? placeholder ?? ''}
+        </span>
+        {iconOnly ? null : <ChevronDown className="select-chevron" aria-hidden="true" />}
       </button>
       {open && host
         ? createPortal(

@@ -48,6 +48,19 @@ describe('DatePicker', () => {
     expect(screen.getByRole('button', { name: 'Due date' }).textContent).toBe('December 15, 2026');
   });
 
+  it('opens a year list from the title and keeps the month and day', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Due date' }));
+    await user.click(screen.getByRole('button', { name: 'December 2026, choose a year' }));
+    expect(screen.queryByRole('grid')).toBeNull();
+    await user.click(screen.getByRole('option', { name: '2025' }));
+    expect(screen.getByRole('grid', { name: 'December 2025' })).toBeTruthy();
+    await user.click(screen.getByRole('gridcell', { name: 'December 5, 2025' }));
+    expect(onChange).toHaveBeenCalledWith('2025-12-05');
+  });
+
   it('moves by day, week and month from the keyboard', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

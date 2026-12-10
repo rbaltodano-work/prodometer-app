@@ -4,49 +4,45 @@
 // refetched. The data set is local and small, so correctness is worth more than avoiding
 // a few refetches: no screen can keep showing something the change made untrue.
 
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
-import { HoustonError, type HoustonClient } from '../services/client';
+import { ProdometerError, type ProdometerClient } from '../services/client';
 
-const ClientContext = createContext<HoustonClient | null>(null);
-const SampleContext = createContext<(() => Promise<unknown>) | null>(null);
+const ClientContext = createContext<ProdometerClient | null>(null);
 
-/**
- * `loadSample` is supplied only by a backend that can build a sample workspace (the
- * browser stand-in). Screens offer the sample when it is present and say nothing otherwise.
- */
-export function ClientProvider({ client, loadSample, children }: { client: HoustonClient; loadSample?: () => Promise<unknown>; children: ReactNode }) {
-  return (
-    <ClientContext.Provider value={client}>
-      <SampleContext.Provider value={loadSample ?? null}>{children}</SampleContext.Provider>
-    </ClientContext.Provider>
-  );
+export function ClientProvider({ client, children }: { client: ProdometerClient; children: ReactNode }) {
+  return <ClientContext.Provider value={client}>{children}</ClientContext.Provider>;
 }
 
-export function useSampleLoader(): (() => Promise<unknown>) | null {
-  return useContext(SampleContext);
-}
-
-export function useClient(): HoustonClient {
+export function useClient(): ProdometerClient {
   const client = useContext(ClientContext);
-  if (!client) throw new Error('No HoustonClient was provided.');
+  if (!client) throw new Error('No ProdometerClient was provided.');
   return client;
 }
 
-export function useLoad<T>(key: readonly unknown[], load: (client: HoustonClient) => Promise<T>, options?: { enabled?: boolean }): UseQueryResult<T, HoustonError> {
+/**
+ * Reads through the client. With `keepPrevious`, a change of key keeps showing the last
+ * result until the new one arrives, as search results do while the person types.
+ */
+export function useLoad<T>(key: readonly unknown[], load: (client: ProdometerClient) => Promise<T>, options?: { enabled?: boolean; keepPrevious?: boolean }): UseQueryResult<T, ProdometerError> {
   const client = useClient();
-  return useQuery<T, HoustonError>({ queryKey: key, queryFn: () => load(client), enabled: options?.enabled ?? true });
+  return useQuery<T, ProdometerError>({
+    queryKey: key,
+    queryFn: () => load(client),
+    enabled: options?.enabled ?? true,
+    ...(options?.keepPrevious ? { placeholderData: keepPreviousData } : {}),
+  });
 }
 
-export function toHoustonError(error: unknown): HoustonError {
-  if (error instanceof HoustonError) return error;
-  return new HoustonError('unavailable', error instanceof Error ? error.message : 'Something went wrong.');
+export function toProdometerError(error: unknown): ProdometerError {
+  if (error instanceof ProdometerError) return error;
+  return new ProdometerError('unavailable', error instanceof Error ? error.message : 'Something went wrong.');
 }
 
 export interface Act {
   /** Runs a change. Resolves to `true` when it succeeded; a refusal is kept in `error`. */
-  run<T>(change: (client: HoustonClient) => Promise<T>, onDone?: (result: T) => void): Promise<boolean>;
-  error: HoustonError | null;
+  run<T>(change: (client: ProdometerClient) => Promise<T>, onDone?: (result: T) => void): Promise<boolean>;
+  error: ProdometerError | null;
   busy: boolean;
   clearError(): void;
 }
@@ -54,11 +50,11 @@ export interface Act {
 export function useAct(): Act {
   const client = useClient();
   const queryClient = useQueryClient();
-  const [error, setError] = useState<HoustonError | null>(null);
+  const [error, setError] = useState<ProdometerError | null>(null);
   const [busy, setBusy] = useState(false);
 
   const run = useCallback(
-    async <T,>(change: (client: HoustonClient) => Promise<T>, onDone?: (result: T) => void): Promise<boolean> => {
+    async <T,>(change: (client: ProdometerClient) => Promise<T>, onDone?: (result: T) => void): Promise<boolean> => {
       setBusy(true);
       setError(null);
       try {
@@ -67,7 +63,7 @@ export function useAct(): Act {
         onDone?.(result);
         return true;
       } catch (caught) {
-        setError(toHoustonError(caught));
+        setError(toProdometerError(caught));
         return false;
       } finally {
         setBusy(false);

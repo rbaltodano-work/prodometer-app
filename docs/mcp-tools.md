@@ -5,12 +5,12 @@ change while it is built; this file will be updated to match the code.
 
 ## Connecting
 
-Houston serves MCP over Streamable HTTP at `http://127.0.0.1:<port>/mcp` while the desktop
+Prodometer serves MCP over Streamable HTTP at `http://127.0.0.1:<port>/mcp` while the desktop
 application is running. The port is shown in Settings.
 
-1. In Houston, open Settings and create an agent credential. Choose the projects it may
+1. In Prodometer, open Settings and create an agent credential. Choose the projects it may
    access and whether it is read-only. Copy the token; it is shown once.
-2. Put the token in an environment variable, for example `HOUSTON_TOKEN`.
+2. Put the token in an environment variable, for example `PRODOMETER_TOKEN`.
 3. Point your agent at the endpoint.
 
 Claude Code, in the project's `.mcp.json`:
@@ -18,10 +18,10 @@ Claude Code, in the project's `.mcp.json`:
 ```json
 {
   "mcpServers": {
-    "houston": {
+    "prodometer": {
       "type": "http",
       "url": "http://127.0.0.1:<port>/mcp",
-      "headers": { "Authorization": "Bearer ${HOUSTON_TOKEN}" }
+      "headers": { "Authorization": "Bearer ${PRODOMETER_TOKEN}" }
     }
   }
 }
@@ -33,12 +33,12 @@ the same way. A stdio bridge for clients without HTTP support is not built.
 ## Conventions
 
 - Every tool that acts for a session takes `session_id`, returned by
-  `register_agent_session`. Houston checks that the session belongs to the calling credential.
+  `register_agent_session`. Prodometer checks that the session belongs to the calling credential.
 - Errors carry a `code` (`forbidden`, `invalid_state`, `invalid_input`, `not_found`,
   `conflict`) and a plain-language `message`.
 - A project outside the credential's scope is reported as `not_found`.
 - Timestamps are ISO 8601 UTC. Task ids are shown as `KEY-12`.
-- Text that originated outside Houston (file contents, commit messages) is returned in a
+- Text that originated outside Prodometer (file contents, commit messages) is returned in a
   field named `untrusted_content` with its `source`.
 
 ## Projects
@@ -67,7 +67,7 @@ the same way. A stdio bridge for clients without HTTP support is not built.
 | `link_commit` | Attach a commit SHA to a task you hold | Yes |
 | `link_pull_request` | Attach a pull-request URL to a task you hold | Yes |
 
-A task becomes Done only when the human approves it in Houston. There is no tool for it.
+A task becomes Done only when the human approves it in Prodometer. There is no tool for it.
 
 ## Agent sessions
 

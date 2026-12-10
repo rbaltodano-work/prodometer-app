@@ -1,6 +1,6 @@
 // The one interface the user interface depends on.
 //
-// Components never import Tauri or a storage API. They call a HoustonClient. Today the
+// Components never import Tauri or a storage API. They call a ProdometerClient. Today the
 // only implementation is the in-browser stand-in (services/memory). The desktop build
 // will supply one that forwards each call to the Rust core, and a hosted build could
 // supply one that speaks HTTP. Every method is asynchronous for that reason.
@@ -20,6 +20,8 @@ import type {
   ChecklistItem,
   Communication,
   ContextCategory,
+  ContextDocument,
+  ContextDocumentContent,
   ContextProposal,
   ContextRecord,
   Id,
@@ -34,7 +36,9 @@ import type {
   ProjectStatus,
   ProjectSummary,
   Repository,
+  RepositoryStatus,
   ScopeOverlap,
+  SearchResult,
   Task,
   TaskDetail,
   TaskFilter,
@@ -48,13 +52,13 @@ import type {
 export type ErrorCode = 'forbidden' | 'invalid_state' | 'invalid_input' | 'not_found' | 'conflict' | 'unavailable';
 
 /** Every refusal from the backend is one of these, with a message fit to show the user. */
-export class HoustonError extends Error {
+export class ProdometerError extends Error {
   readonly code: ErrorCode;
   readonly field: string | undefined;
 
   constructor(code: ErrorCode, message: string, field?: string) {
     super(message);
-    this.name = 'HoustonError';
+    this.name = 'ProdometerError';
     this.code = code;
     this.field = field;
   }
@@ -152,7 +156,7 @@ export interface CredentialInput {
   projectIds: Id[] | null;
 }
 
-export interface HoustonClient {
+export interface ProdometerClient {
   capabilities(): Promise<Capabilities>;
 
   // Workspaces
@@ -166,6 +170,14 @@ export interface HoustonClient {
   // Overview
   getOverview(): Promise<Overview>;
 
+  // Search
+  /**
+   * Projects, tasks, communications and context records whose text contains every word
+   * of `text`, case ignored, best matches first. Archived things are included. Empty text
+   * finds nothing.
+   */
+  search(text: string, limit?: number): Promise<SearchResult[]>;
+
   // Projects
   listProjects(options?: { includeArchived?: boolean }): Promise<ProjectSummary[]>;
   getProject(id: Id): Promise<ProjectDetail>;
@@ -175,6 +187,12 @@ export interface HoustonClient {
   deleteProject(id: Id, confirmName: string): Promise<void>;
   addRepository(projectId: Id, input: RepositoryInput): Promise<Repository>;
   removeRepository(id: Id): Promise<void>;
+  /**
+   * Reads the linked folder with Git: branch, upstream, recent commits and uncommitted
+   * changes. Read-only, read fresh on every call, never stored. A folder that cannot be
+   * read is an answer (its `state` says why), not a refusal.
+   */
+  repositoryStatus(id: Id): Promise<RepositoryStatus>;
   addMilestone(projectId: Id, input: MilestoneInput): Promise<Milestone>;
   updateMilestone(id: Id, patch: Partial<MilestoneInput>): Promise<Milestone>;
   setMilestoneCompleted(id: Id, completed: boolean): Promise<Milestone>;
@@ -224,6 +242,29 @@ export interface HoustonClient {
   listContextRecords(projectId: Id): Promise<ContextRecord[]>;
   createContextRecord(input: ContextRecordInput): Promise<ContextRecord>;
   updateContextRecord(id: Id, patch: { title?: string; body?: string }, expectedVersion: number): Promise<ContextRecord>;
+  /** Removes a persistent or working record. Historical records are never removed. */
+  deleteContextRecord(id: Id): Promise<void>;
+
+  // Repository documents: the Markdown files themselves, read from and written to disk.
+  /**
+   * The project's documents, after checking each linked repository on disk: instruction
+   * files at the root (AGENTS.md, CLAUDE.md), README.md and everything under docs/ are
+   * shown automatically, plus any file added by hand. A file that changed outside
+   * Prodometer since it was last seen is recorded in the activity history.
+   */
+  listContextDocuments(projectId: Id): Promise<{ documents: ContextDocument[]; unreadable: Array<{ repositoryId: Id; repositoryName: string; reason: string }> }>;
+  /** Markdown files in the project's repositories that are not shown yet, to add by hand. */
+  listDocumentCandidates(projectId: Id): Promise<Array<{ repositoryId: Id; repositoryName: string; path: string }>>;
+  addContextDocument(repositoryId: Id, path: string): Promise<ContextDocument>;
+  /** Stops showing a document added by hand. The file is not touched. */
+  removeContextDocument(id: Id): Promise<void>;
+  readContextDocument(id: Id): Promise<ContextDocumentContent>;
+  /**
+   * Writes the file on disk. `expectedHash` is the hash from the read the edit started
+   * from; if the file changed since, nothing is written and the error is a conflict.
+   */
+  saveContextDocument(id: Id, content: string, expectedHash: string): Promise<ContextDocumentContent>;
+
   listProposals(options?: { projectId?: Id; status?: ContextProposal['status'] }): Promise<ContextProposal[]>;
   decideProposal(id: Id, decision: 'approve' | 'reject', options?: { editedContent?: string; note?: string }): Promise<ContextProposal>;
 

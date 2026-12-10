@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(here, '..', '..');
-export const migrationsDir = (name) => join(repoRoot, 'crates', 'houston-core', 'migrations', name);
+export const migrationsDir = (name) => join(repoRoot, 'crates', 'prodometer-core', 'migrations', name);
 export const sqlFile = (name) =>
-  readFileSync(join(repoRoot, 'crates', 'houston-core', 'src', 'persistence', 'sql', name), 'utf8');
+  readFileSync(join(repoRoot, 'crates', 'prodometer-core', 'src', 'persistence', 'sql', name), 'utf8');
 
 export function listMigrations(dir) {
   return readdirSync(dir)
@@ -57,7 +57,7 @@ export function workspaceDb(path) {
 }
 
 export function tempDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'houston-schema-'));
+  const dir = mkdtempSync(join(tmpdir(), 'prodometer-schema-'));
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

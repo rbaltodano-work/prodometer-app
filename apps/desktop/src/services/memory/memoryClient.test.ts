@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HoustonError } from '../client';
+import { ProdometerError } from '../client';
 import { MemoryClient, memoryStore, type KeyValueStore } from './memoryClient';
 
 const START = Date.UTC(2026, 11, 9, 15, 0, 0);
@@ -17,11 +17,11 @@ async function withProject(store?: KeyValueStore) {
   return { ...ctx, project: project.project };
 }
 
-async function refusal(promise: Promise<unknown>): Promise<HoustonError> {
+async function refusal(promise: Promise<unknown>): Promise<ProdometerError> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof HoustonError) return error;
+    if (error instanceof ProdometerError) return error;
     throw error;
   }
   throw new Error('expected the call to be refused');
@@ -38,9 +38,9 @@ describe('workspaces', () => {
     expect(await client.listProjects()).toEqual([]);
     await client.createProject({ name: 'Parcel Atlas', key: 'ATLAS' });
 
-    expect(store.getItem(`houston.workspace.v1.${work.id}`)).toContain('Parcel Atlas');
-    expect(store.getItem(`houston.workspace.v1.${work.id}`)).not.toContain('Home lab');
-    expect(store.getItem(`houston.workspace.v1.${personal}`)).not.toContain('Parcel Atlas');
+    expect(store.getItem(`prodometer.workspace.v1.${work.id}`)).toContain('Parcel Atlas');
+    expect(store.getItem(`prodometer.workspace.v1.${work.id}`)).not.toContain('Home lab');
+    expect(store.getItem(`prodometer.workspace.v1.${personal}`)).not.toContain('Parcel Atlas');
 
     await client.switchWorkspace(personal);
     expect((await client.listProjects()).map((p) => p.project.name)).toEqual(['Home lab']);
@@ -161,6 +161,19 @@ describe('tasks', () => {
     expect((await client.setTaskBlocked(task.id, null)).isBlocked).toBe(false);
   });
 
+  it('counts open tasks due before today as overdue in the project summary', async () => {
+    // START falls on 2026-12-09. Same cases as the_summary_counts_open_tasks_due_before_today in Rust.
+    const { client, project } = await withProject();
+    await client.createTask({ projectId: project.id, title: 'Yesterday', status: 'todo', dueDate: '2026-12-08' });
+    const inReview = await client.createTask({ projectId: project.id, title: 'Last year', status: 'in_progress', dueDate: '2025-12-31' });
+    await client.moveTask(inReview.id, { status: 'in_review' });
+    await client.createTask({ projectId: project.id, title: 'Today', status: 'todo', dueDate: '2026-12-09' });
+    const done = await client.createTask({ projectId: project.id, title: 'Done late', status: 'in_progress', dueDate: '2026-01-01' });
+    await client.moveTask(done.id, { status: 'done' });
+    await client.createTask({ projectId: project.id, title: 'No date', status: 'todo' });
+    expect((await client.listProjects())[0]?.overdue).toBe(2);
+  });
+
   it('records completion when moved to Done and clears it when reopened', async () => {
     const { client, project } = await withProject();
     const task = await client.createTask({ projectId: project.id, title: 'Finish' });
@@ -256,7 +269,7 @@ describe('agent task lifecycle', () => {
     const { client, project, task, session } = await withAgent();
     const rival = client.dev.registerSession({ projectId: project.id, agentName: 'rival-agent' });
     client.dev.claimTask(task.id, session);
-    expect(() => client.dev.submitForReview(task.id, rival, 'Mine now')).toThrow(HoustonError);
+    expect(() => client.dev.submitForReview(task.id, rival, 'Mine now')).toThrow(ProdometerError);
   });
 
   it('shows a quiet session as stale and lets the human recover its task', async () => {

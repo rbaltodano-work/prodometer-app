@@ -5,7 +5,7 @@
 // mixes with real data and can be archived when no longer wanted.
 
 import type { Id } from '../../domain/types';
-import { HoustonError } from '../client';
+import { ProdometerError } from '../client';
 import type { MemoryClient } from './memoryClient';
 import { dateFromDays, daysSinceEpoch, localDate } from './rules';
 
@@ -29,7 +29,7 @@ export async function loadSample(client: MemoryClient, clock: SampleClock): Prom
     try {
       workspace = await client.createWorkspace(attempt === 1 ? 'Sample' : `Sample ${attempt}`);
     } catch (error) {
-      if (!(error instanceof HoustonError) || error.code !== 'conflict' || attempt > 20) throw error;
+      if (!(error instanceof ProdometerError) || error.code !== 'conflict' || attempt > 20) throw error;
     }
   }
   await client.switchWorkspace(workspace.id);
@@ -135,6 +135,18 @@ export async function loadSample(client: MemoryClient, clock: SampleClock): Prom
       periodStart: `${year}-03-01`, evidence: 'Purchase order closed; confirmed by records supervisor (sample).',
     });
     await client.createValueEntry({ projectId: atlas.id, category: 'actual_internal_expense', certainty: 'verified', label: 'Map tile hosting', amountMinor: 500_000, periodStart: `${year}-02-01`, evidence: 'Invoices (sample).' });
+    await client.createValueEntry({
+      projectId: atlas.id, category: 'implementation_cost', certainty: 'projected', label: 'Build and pilot, internal staff time', amountMinor: 9_000_000,
+      periodStart: `${year}-01-01`, assumptions: 'Two developers for three months at the internal rate (sample).',
+    });
+    await client.createValueEntry({
+      projectId: atlas.id, category: 'internal_maintenance_cost', certainty: 'projected', label: 'Upkeep after go-live', amountMinor: 150_000, cadence: 'monthly',
+      periodStart: `${year}-07-01`, assumptions: 'About a day a month of developer time (sample).',
+    });
+    await client.createValueEntry({
+      projectId: atlas.id, category: 'recurring_vendor_cost', certainty: 'projected', label: 'Commercial system support and hosting', amountMinor: 4_800_000, cadence: 'annual',
+      escalationBps: 300, periodStart: `${Number(year) + 1}-01-01`, source: 'Vendor quotation (sample)',
+    });
     await client.createValueEntry({ projectId: atlas.id, category: 'hours_saved', certainty: 'projected', label: 'Parcel lookups by records staff', hoursHundredths: 4_000, cadence: 'monthly', periodStart: `${year}-06-01`, assumptions: '10 lookups a day at 12 minutes saved each.' });
 
     // ---- Outage Desk: manual progress, one blocker ---------------------------
@@ -153,6 +165,10 @@ export async function loadSample(client: MemoryClient, clock: SampleClock): Prom
     });
     await client.createTask({ projectId: desk.id, title: 'Sort incidents by customers affected', status: 'in_progress', dueDate: day(6) });
     await client.createTask({ projectId: desk.id, title: 'Shift handover note', status: 'todo' });
+    // Here building costs more than the bought option, so the Overview shows the other case.
+    await client.createValueEntry({ projectId: desk.id, category: 'implementation_cost', certainty: 'verified', label: 'Prototype, internal staff time', amountMinor: 2_400_000, periodStart: `${year}-03-01`, evidence: 'Timesheets (sample).' });
+    await client.createValueEntry({ projectId: desk.id, category: 'implementation_cost', certainty: 'projected', label: 'Finish and roll out', amountMinor: 1_800_000, periodStart: `${year}-09-01`, assumptions: 'One developer for six weeks (sample).' });
+    await client.createValueEntry({ projectId: desk.id, category: 'recurring_vendor_cost', certainty: 'projected', label: 'Hosted incident board subscription', amountMinor: 250_000, cadence: 'monthly', periodStart: `${year}-01-01`, source: 'Published price list (sample)' });
     clock.setOffset(26 * HOUR);
     const feedAgent = client.dev.registerSession({ projectId: desk.id, agentName: 'feed-agent', repositoryId: deskRepo.id, scopes: ['src/feed'] });
     client.dev.claimTask(feed.id, feedAgent);

@@ -13,7 +13,7 @@ validation and recommends binding to localhost and authenticating. OAuth is opti
 ## Decision
 
 The running desktop application hosts a single Streamable HTTP endpoint on `127.0.0.1`.
-Agents authenticate with a bearer token issued in Houston's settings. The token identifies
+Agents authenticate with a bearer token issued in Prodometer's settings. The token identifies
 a credential, which fixes the workspace, the reachable projects and whether writes are
 allowed.
 
@@ -33,9 +33,9 @@ verifies on every call that the session was created under the calling credential
 ## Consequences
 
 - One process owns all writes; the UI updates the moment an agent acts.
-- Agents can reach Houston only while it is running. Closing the window keeps it running
+- Agents can reach Prodometer only while it is running. Closing the window keeps it running
   in the system tray by default.
 - A static bearer token is not addressed by the MCP authorization specification, which
   covers OAuth. It is a common arrangement for local servers and is documented in the
   security model.
-- Houston depends on the official SDK to stay compatible with clients on older revisions.
+- Prodometer depends on the official SDK to stay compatible with clients on older revisions.

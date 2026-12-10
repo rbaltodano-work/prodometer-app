@@ -1,10 +1,12 @@
 // Icons for menu options, in one place so one meaning has one icon across the app
-// (design system: "Icons in menus"). Lucide outline icons; the sidebar uses the same ones
-// for Projects (FolderKanban) and Tasks (ListChecks).
+// (design system: "Icons in menus"). Lucide outline icons, except projects, which use the
+// coloured folder from the design file; the sidebar uses the same ones for Projects
+// (FolderIcon) and Tasks (ListChecks).
 
 import {
   Archive,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   BadgeCheck,
   BookText,
@@ -27,14 +29,16 @@ import {
   Ellipsis,
   Equal,
   Eye,
+  Figma,
   FileText,
   Flag,
   FolderGit2,
-  FolderKanban,
   Gauge,
+  GitBranch,
   GitCommitHorizontal,
   GitPullRequest,
   Github,
+  Globe,
   Hammer,
   Hand,
   Handshake,
@@ -54,21 +58,28 @@ import {
   Pin,
   Play,
   Plug,
+  Presentation,
   Receipt,
+  RefreshCw,
   Repeat,
   Rocket,
+  Sheet,
   ShieldCheck,
   SquarePen,
   Sun,
   Telescope,
+  Trash2,
   TrendingUp,
   User,
   Users,
   UserX,
+  Video,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
+import type { LinkKind } from './linkKind';
 import type { ActorKind, Cadence, Certainty, Channel, ContextCategory, Priority, ProgressMethod, ProjectStatus, TaskStatus, ValueCategory } from '../domain/types';
+import { FolderIcon } from './FolderIcon';
 import type { SelectOption } from './Select';
 
 /** "All …", "Any …", "Anyone": every option at once. */
@@ -78,7 +89,7 @@ export const NONE_ICON = CircleOff;
 
 // Kinds of thing
 export const WORKSPACE_ICON = Briefcase;
-export const PROJECT_ICON = FolderKanban;
+export const PROJECT_ICON = FolderIcon;
 export const TASK_ICON = ListChecks;
 export const MILESTONE_ICON = Flag;
 export const REPOSITORY_ICON = FolderGit2;
@@ -87,6 +98,10 @@ export const VALUE_ICON = CircleDollarSign;
 export const REQUEST_ICON = MessagesSquare;
 export const MOVE_UP_ICON = ArrowUp;
 export const MOVE_DOWN_ICON = ArrowDown;
+/** Deleting something for good. */
+export const DELETE_ICON = Trash2;
+/** Back up one level, such as from a project to the Projects page. */
+export const BACK_ICON = ArrowLeft;
 
 export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = {
   backlog: CircleDashed,
@@ -127,6 +142,8 @@ export const VALUE_CATEGORY_ICON: Record<ValueCategory, LucideIcon> = {
 export const CERTAINTY_ICON: Record<Certainty, LucideIcon> = { projected: Telescope, verified: BadgeCheck };
 
 export const CADENCE_ICON: Record<Cadence, LucideIcon> = { one_time: Calendar1, monthly: CalendarRange, annual: CalendarSync };
+/** How many years the Overview's cost comparison covers. */
+export const COMPARISON_YEARS_ICON = { 1: Calendar1, 3: CalendarRange, 5: CalendarRange } as const;
 
 export const CHANNEL_ICON: Record<Channel, LucideIcon> = {
   in_person: Handshake,
@@ -145,6 +162,23 @@ export const ACCESS_ICON = { standard: SquarePen, read_only: Eye } as const;
 export const COMMIT_ICON = GitCommitHorizontal;
 export const PULL_REQUEST_ICON = GitPullRequest;
 export const GITHUB_ICON = Github;
+export const BRANCH_ICON = GitBranch;
+export const REFRESH_ICON = RefreshCw;
+
+/** A web address in written text, by what it points at (see linkKind.ts). */
+export const LINK_KIND_ICON: Record<LinkKind, LucideIcon> = {
+  meeting: Video,
+  chat: MessageSquare,
+  pull_request: PULL_REQUEST_ICON,
+  issue: CircleDot,
+  commit: COMMIT_ICON,
+  repository: GITHUB_ICON,
+  document: FileText,
+  spreadsheet: Sheet,
+  slides: Presentation,
+  design: Figma,
+  web: Globe,
+};
 
 /** Options for every value of an enumeration, each with its label and icon. */
 export function enumOptions<T extends string>(values: readonly T[], labels: Record<T, string>, icons: Record<T, LucideIcon>): SelectOption<T>[] {

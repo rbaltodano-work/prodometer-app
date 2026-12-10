@@ -88,7 +88,7 @@ export function ActivityList({ projectId }: { projectId?: Id }) {
             { value: 'human', label: 'You', icon: ACTOR_ICON.human },
             { value: 'agent', label: 'Agents', icon: ACTOR_ICON.agent },
             { value: 'integration', label: 'Integrations', icon: ACTOR_ICON.integration },
-            { value: 'system', label: 'Houston', icon: ACTOR_ICON.system },
+            { value: 'system', label: 'Prodometer', icon: ACTOR_ICON.system },
           ]}
           onChange={reset(setSource)}
         />

@@ -9,8 +9,10 @@
   box-sizing: border-box;
 }
 
+/* #root too, so the shell fills the window: the sidebar stays put and the main area scrolls. */
 html,
-body {
+body,
+#root {
   height: 100%;
   margin: 0;
 }
@@ -122,18 +124,6 @@ button {
   background: var(--surface-hover);
 }
 
-.workspace-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: var(--text);
-  color: var(--bg);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
-
 .nav {
   display: flex;
   flex-direction: column;
@@ -181,6 +171,99 @@ button {
   color: var(--text-tertiary);
 }
 
+/* ---- Folder icon (ui/FolderIcon.tsx) -----------------------------------
+ * Colours come from tokens; the glow is --folder-color at 25%, 48px down, 144px blur
+ * (#84aefa gives the design's rgba(132, 174, 250, 0.25)). It is written here rather than
+ * as a token so that an icon with its own --folder-color gets a glow to match.
+ * Each part hinges on its bottom edge: rotate or scale `.folder-front` to open it. */
+.folder-icon {
+  filter: drop-shadow(0 48px 144px color-mix(in srgb, var(--folder-color) 25%, transparent));
+}
+
+.folder-icon .folder-back path {
+  fill: var(--folder-color);
+}
+
+.folder-icon .folder-sheet rect {
+  fill: var(--folder-sheet-color);
+}
+
+.folder-icon .folder-front path {
+  fill: var(--folder-front-color, var(--folder-color));
+}
+
+.folder-icon .folder-back,
+.folder-icon .folder-sheet,
+.folder-icon .folder-front {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+/* ---- Status dots (ui/StatusDots.tsx) -----------------------------------
+ * Numbered circles in a status colour, each tucked --status-dot-overlap under the next.
+ * The ring around each is the colour of whatever is behind it (--dot-ring), so overlapping
+ * circles stay apart; set it where the background differs. A circle with another on top is
+ * widened on that side by the overlap, so its number is never covered. */
+.status-dots {
+  --dot-size: var(--status-dot-size);
+  --dot-text: var(--status-dot-text);
+  --dot-pad: 5px;
+  --dot-ring: var(--surface);
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.status-dot {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--dot-size);
+  height: var(--dot-size);
+  padding: 0 var(--dot-pad);
+  border-radius: var(--radius-full);
+  box-shadow: 0 0 0 2px var(--dot-ring);
+  color: var(--surface);
+  font-size: var(--dot-text);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.status-dot:not(:last-child) {
+  min-width: calc(var(--dot-size) + var(--status-dot-overlap));
+  padding-right: calc(var(--dot-pad) + var(--status-dot-overlap));
+}
+
+.status-dot + .status-dot {
+  margin-left: calc(-1 * var(--status-dot-overlap));
+}
+
+.status-dot-blocked {
+  background: var(--status-blocked);
+}
+
+.status-dot-attention {
+  background: var(--status-attention);
+}
+
+/* Beside a project in the sidebar: smaller, at the row's right end, ringed in the row's fill. */
+.nav-item .status-dots {
+  --dot-size: var(--status-dot-size-sm);
+  --dot-text: var(--status-dot-text-sm);
+  --dot-pad: 4px;
+  --dot-ring: var(--bg);
+  margin-left: auto;
+}
+
+.nav-item:hover .status-dots {
+  --dot-ring: var(--surface-hover);
+}
+
+.nav-item[aria-current="page"] .status-dots {
+  --dot-ring: var(--surface-selected);
+}
+
 .nav-item:hover .nav-icon,
 .nav-item[aria-current="page"] .nav-icon {
   color: currentColor;
@@ -188,6 +271,205 @@ button {
 
 .nav-item .count {
   margin-left: auto;
+}
+
+/* ---- Sub-items under a nav link (the projects under Projects) -------------
+ * A trunk drops from below the parent's icon; each child branches off it with a rounded
+ * corner that runs into the child's row. Each child's ::before is its branch, from the
+ * row above down to its middle; every child but the last adds an ::after that carries
+ * the trunk on to the next one. The lines are inset shadows, like every other edge.
+ *
+ * Drawing: all the pieces together make one tree, revealed down to --front, a distance
+ * from the top of the list. Each piece clips itself at --front, from where its own
+ * bottom sits (rows are all one height, so that is worked out from the row's --i).
+ * Animating --front alone draws the whole tree from the parent's icon downwards with one
+ * eased front, and back up again. At rest it is at --tree-end, and everything shows. */
+@property --front {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+.nav-sub {
+  /* The 2px matches the gap between .nav rows. */
+  --nav-sub-gap: 2px;
+  --branch-x: calc(var(--space-3) + var(--icon-size) / 2 - 1px); /* under the icon's centre */
+  --branch-end: calc(var(--space-3) + var(--icon-size)); /* where a child's row starts */
+  --branch-color: var(--border-strong);
+  --row-pitch: calc(var(--nav-item-height) + var(--nav-sub-gap));
+  /* Just below the parent's icon, and the middle of the last row (--n rows, set inline). */
+  --tree-start: calc(var(--space-1) - (var(--nav-item-height) - var(--icon-size)) / 2 - var(--nav-sub-gap));
+  --tree-end: calc((var(--n, 1) - 1) * var(--row-pitch) + var(--nav-item-height) / 2);
+  --front: var(--tree-end);
+  margin-top: var(--nav-sub-gap);
+}
+
+.nav-sub > li {
+  position: relative;
+}
+
+.nav-sub > li::before,
+.nav-sub > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: var(--branch-x);
+  pointer-events: none;
+}
+
+.nav-sub > li::before {
+  --piece-bottom: calc(var(--i, 0) * var(--row-pitch) + var(--nav-item-height) / 2);
+  top: calc(-1 * var(--nav-sub-gap));
+  bottom: 50%;
+  width: calc(var(--branch-end) - var(--branch-x));
+  border-bottom-left-radius: var(--radius-sm);
+  box-shadow: inset 1px -1px 0 var(--branch-color);
+  clip-path: inset(0 0 max(0px, var(--piece-bottom) - var(--front)) 0);
+}
+
+/* The first branch reaches up into the parent's row and stops just short of its icon. */
+.nav-sub > li:first-child::before {
+  top: calc(var(--space-1) - (var(--nav-item-height) - var(--icon-size)) / 2 - var(--nav-sub-gap));
+}
+
+.nav-sub > li:not(:last-child)::after {
+  --piece-bottom: calc(var(--i, 0) * var(--row-pitch) + var(--nav-item-height));
+  top: calc(-1 * var(--nav-sub-gap));
+  bottom: 0;
+  width: 1px;
+  box-shadow: inset 1px 0 0 var(--branch-color);
+  clip-path: inset(0 0 max(0px, var(--piece-bottom) - var(--front)) 0);
+}
+
+/*
+ * Folding open: the rows slide in from the left --stagger-fold apart, as menu options do
+ * (from the sixth on, together), while the tree draws down from the icon over exactly that
+ * span, so the line reaches the last row as it lands. Folding closed plays it backwards:
+ * the last row leaves first and the tree draws back up into the icon. Both take
+ * --duration-fold in all; the stagger comes from --i and --n. ui/useFold.ts sets
+ * data-motion.
+ */
+.nav-sub[data-motion] {
+  --stagger: var(--stagger-fold);
+  --last-step: min(var(--n, 1) - 1, 5);
+  /* Each row gets what is left of --duration-fold after the stagger, so the whole fold
+   * takes --duration-fold however many rows there are. */
+  --row-duration: max(0ms, var(--duration-fold) - var(--last-step) * var(--stagger));
+}
+
+/* Declared on the row, where its --i is. */
+.nav-sub[data-motion] > li > .nav-item {
+  --step: min(var(--i, 0), 5);
+}
+
+.nav-sub[data-motion="opening"] {
+  animation: tree-draw var(--duration-fold) var(--ease) both;
+}
+
+.nav-sub[data-motion="opening"] > li > .nav-item {
+  animation: item-in var(--row-duration) var(--ease) backwards;
+  animation-delay: calc(var(--step) * var(--stagger));
+}
+
+.nav-sub[data-motion="closing"] {
+  animation: tree-erase var(--duration-fold) var(--ease-back) forwards;
+  pointer-events: none;
+}
+
+/* Closing takes the list out of the flow at once, where it stands, so the items below slide
+ * up while its rows leave, as they slide down while the rows arrive on opening. */
+.nav-group {
+  position: relative;
+}
+
+.nav-sub-leaving {
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+
+.nav-sub[data-motion="closing"] > li > .nav-item {
+  animation: item-out var(--row-duration) var(--ease-back) forwards;
+  animation-delay: calc((var(--last-step) - var(--step)) * var(--stagger));
+}
+
+/* A nav item that folds its sub-items away (Projects), with a plus at its right end that
+ * appears on hover or keyboard focus. The plus is a sibling of the item, not inside it, so
+ * the row keeps its hover fill while the pointer is on the plus. */
+.nav-parent {
+  position: relative;
+}
+
+.nav-parent > .nav-item {
+  width: 100%;
+  padding-right: calc(var(--space-2) + var(--control-height-sm));
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-parent:hover > .nav-item {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.nav-parent:hover > .nav-item .nav-icon {
+  color: currentColor;
+}
+
+/* On the Projects page the item is selected, like any other page's link. */
+.nav-parent > .nav-item[aria-current="page"] {
+  background: var(--surface-selected);
+}
+
+.nav-add {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  translate: 0 -50%;
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    scale var(--duration-fast) var(--ease);
+}
+
+.nav-add svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  stroke-width: var(--icon-stroke);
+}
+
+/* Only while the pointer is on the row, or the keyboard is on the row's buttons; a click
+ * on Projects leaves focus there, but not a visible focus, so the plus does not stay. */
+.nav-parent:hover > .nav-add,
+.nav-parent:has(:focus-visible) > .nav-add {
+  opacity: 1;
+}
+
+.nav-add:hover {
+  background: var(--surface-selected);
+  color: var(--text);
+}
+
+.nav-add:active {
+  scale: 0.94;
+}
+
+/* Child rows start where the branch ends, so their label lines up with the parent's. */
+.nav-sub .nav-item {
+  margin-left: var(--branch-end);
 }
 
 .nav-divider {
@@ -207,11 +489,9 @@ button {
   background: var(--border-strong);
 }
 
+/* Pinned to the bottom of the sidebar, with open space above it: the Settings link. */
 .sidebar-foot {
   margin-top: auto;
-  padding: 0 var(--space-3);
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
 }
 
 .main {
@@ -233,6 +513,20 @@ button {
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-title);
   line-height: var(--leading-tight);
+}
+
+/* A project's page: its folder icon before the name. */
+.page-title-with-icon {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.page-title-icon {
+  flex-shrink: 0;
+  width: var(--icon-size-lg);
+  height: var(--icon-size-lg);
 }
 
 .page-summary {
@@ -321,6 +615,65 @@ button {
 .icon-button:hover {
   background: var(--surface-hover-on-card);
   color: var(--text);
+}
+
+/* A link back up one level, before a page's title (a project's page back to Projects). */
+.back-button {
+  flex-shrink: 0;
+}
+
+.back-button svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  stroke-width: var(--icon-stroke);
+}
+
+/*
+ * A segmented switch: a sunken pill track holding a few choices. The chosen one is a
+ * raised neutral pill, never the accent. Used for the theme in Settings.
+ */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-divider-top), inset 0 0 0 1px var(--border);
+}
+
+.segment {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segment:hover {
+  color: var(--text);
+}
+
+.segment[aria-checked="true"] {
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--text);
+}
+
+.segment-icon {
+  flex-shrink: 0;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  stroke-width: var(--icon-stroke);
 }
 
 /* ---- Badges, counts and status ----------------------------------------- */
@@ -670,6 +1023,13 @@ button {
   }
 }
 
+/* `fade` under another name, for leaving; see `settle-back` for why. */
+@keyframes fade-back {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes page-in {
   from {
     opacity: 0;
@@ -701,6 +1061,33 @@ button {
   from {
     opacity: 0;
     translate: -4px 0;
+  }
+}
+
+/* Leaving the way item-in arrives, under its own name (see settle-back). */
+@keyframes item-out {
+  to {
+    opacity: 0;
+    translate: -4px 0;
+  }
+}
+
+/* The sidebar's branch lines drawing down from their parent's icon, and back (.nav-sub). */
+@keyframes tree-draw {
+  from {
+    --front: var(--tree-start);
+  }
+  to {
+    --front: var(--tree-end);
+  }
+}
+
+@keyframes tree-erase {
+  from {
+    --front: var(--tree-end);
+  }
+  to {
+    --front: var(--tree-start);
   }
 }
 
@@ -742,6 +1129,7 @@ button {
 /* State changes: hover, focus, selected. Colours and shadows ease together. */
 .button,
 .icon-button,
+.segment,
 .workspace-switch,
 .nav-item,
 .row,
@@ -763,6 +1151,7 @@ button {
 }
 
 .icon-button:active:not(:disabled),
+.segment:active,
 .workspace-switch:active {
   scale: 0.94;
 }
@@ -814,6 +1203,16 @@ button.row:active {
   animation-delay: 300ms;
 }
 
+/*
+ * On the Projects page the project cards rise in one at a time, --stagger-cards apart, in
+ * reading order. Each card carries its place (--i, from ProjectCards); from the eighth on
+ * they arrive together. On the Overview they rise with their section instead.
+ */
+.page-body > .project-cards > li {
+  animation: rise var(--duration-enter) var(--ease) backwards;
+  animation-delay: calc(min(var(--i, 0), 7) * var(--stagger-cards));
+}
+
 /* Rows in a list or table fade in 30ms apart, after their card has started to rise. */
 .rows > *,
 .table tbody tr {
@@ -851,15 +1250,95 @@ button.row:active {
   animation-delay: 300ms;
 }
 
-/* Values draw in from their start; figures never count up. */
+/*
+ * Values draw in from their start; figures never count up when a screen opens. When a
+ * value changes on screen, a bar eases to its new length and a number rolls (.ticker).
+ */
 .progress-fill {
   transform-origin: left center;
   animation: grow-x var(--duration-slow) var(--ease) 200ms backwards;
+  transition: width var(--duration-slow) var(--ease);
 }
 
 /* A count that needs attention pops in, so a new arrival is noticed. */
 .count-attention {
   animation: pop-in 360ms var(--ease) backwards;
+}
+
+/*
+ * A number rolling to a new value (ui/Ticker.tsx). The real text stays in place, painted
+ * transparent, and a layer on top draws each character from `data-char`. A character that
+ * changed scrolls out while its replacement scrolls in: upward when the value rose,
+ * downward when it fell. The units move first and higher places follow a beat apart.
+ */
+.ticker {
+  position: relative;
+  display: inline-block;
+}
+
+.ticker-rolling > .ticker-text {
+  color: transparent;
+}
+
+.ticker-layer {
+  position: absolute;
+  inset: 0;
+  white-space: pre;
+  pointer-events: none;
+  clip-path: inset(0 -1em);
+}
+
+.ticker-up {
+  --ticker-enter: 0 100%;
+  --ticker-leave: 0 -100%;
+}
+
+.ticker-down {
+  --ticker-enter: 0 -100%;
+  --ticker-leave: 0 100%;
+}
+
+.ticker-cell {
+  position: relative;
+  display: inline-block;
+}
+
+.ticker-cell::before,
+.ticker-out::before,
+.ticker-in::before {
+  content: attr(data-char);
+}
+
+.ticker-in {
+  display: inline-block;
+  animation: ticker-in var(--duration-normal) var(--ease) calc(var(--ticker-step) * 40ms) both;
+}
+
+.ticker-out {
+  position: absolute;
+  top: 0;
+  left: 0;
+  animation: ticker-out var(--duration-normal) var(--ease) calc(var(--ticker-step) * 40ms) both;
+}
+
+/* A place the number no longer has: its old digit leaves from where it stood. */
+.ticker-cell-gone > .ticker-out {
+  right: 0;
+  left: auto;
+}
+
+@keyframes ticker-in {
+  from {
+    opacity: 0;
+    translate: var(--ticker-enter);
+  }
+}
+
+@keyframes ticker-out {
+  to {
+    opacity: 0;
+    translate: var(--ticker-leave);
+  }
 }
 
 /*
@@ -891,6 +1370,10 @@ dialog.leaving,
 [role="listbox"].leaving {
   animation: settle-back var(--duration-popup) var(--ease-back) reverse forwards;
   pointer-events: none;
+}
+
+dialog.leaving::backdrop {
+  animation: fade-back var(--duration-popup) var(--ease-back) reverse forwards;
 }
 
 /* Options in a menu slide in 4px from the left, 50ms apart; from the sixth on together. */
@@ -997,5 +1480,16 @@ dialog.leaving,
 
   .page-summary {
     display: none;
+  }
+
+  /* The buttons go under the title when they do not fit beside it. */
+  .page-header {
+    flex-wrap: wrap;
+    row-gap: var(--space-3);
+  }
+
+  .page-header .actions {
+    flex-wrap: wrap;
+    margin-left: 0;
   }
 }

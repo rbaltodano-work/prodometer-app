@@ -1,6 +1,6 @@
 # Architecture
 
-This is the living description of how Houston is put together. For what is actually built,
+This is the living description of how Prodometer is put together. For what is actually built,
 see [STATUS.md](STATUS.md). For why each choice was made, see the [decision records](adr/).
 
 ## Shape
@@ -9,7 +9,7 @@ see [STATUS.md](STATUS.md). For why each choice was made, see the [decision reco
 ┌────────────────────────┐        ┌──────────────────────────────┐
 │ React UI (webview)     │        │ External agents              │
 │  components            │        │  any MCP-capable client      │
-│  └ HoustonClient       │        └──────────────┬───────────────┘
+│  └ ProdometerClient       │        └──────────────┬───────────────┘
 │    (TypeScript iface)  │                       │ MCP over Streamable HTTP
 └──────────┬─────────────┘                       │ 127.0.0.1, bearer token
            │ Tauri IPC                           │
@@ -17,7 +17,7 @@ see [STATUS.md](STATUS.md). For why each choice was made, see the [decision reco
 │ Desktop process: the only writer of application state         │
 │   command adapter               MCP adapter                   │
 │          └────────────┬──────────────┘                        │
-│   houston-core                                                │
+│   prodometer-core                                                │
 │     services(Actor, input)  → domain rules → persistence      │
 │     git · github · context files · credentials                │
 └───────────────────────────────────────────────────────────────┘
@@ -27,19 +27,19 @@ see [STATUS.md](STATUS.md). For why each choice was made, see the [decision reco
 
 | Layer | Lives in | May depend on |
 |---|---|---|
-| Presentation | `apps/desktop/src` (React) | `HoustonClient` interface only |
+| Presentation | `apps/desktop/src` (React) | `ProdometerClient` interface only |
 | Client transport | `apps/desktop/src/services` | Tauri IPC today; HTTP later |
-| Adapters | `apps/desktop/src-tauri`, `crates/houston-mcp` | Services |
-| Application services | `houston-core` | Domain, persistence, integrations |
-| Domain | `houston-core::domain` | Nothing. No I/O, no clock. |
-| Persistence | `houston-core` + `migrations/` | SQLite |
-| Integrations | `houston-core` | `git` CLI, GitHub REST, OS credential store |
+| Adapters | `apps/desktop/src-tauri`, `crates/prodometer-mcp` | Services |
+| Application services | `prodometer-core` | Domain, persistence, integrations |
+| Domain | `prodometer-core::domain` | Nothing. No I/O, no clock. |
+| Persistence | `prodometer-core` + `migrations/` | SQLite |
+| Integrations | `prodometer-core` | `git` CLI, GitHub REST, OS credential store |
 
 Two rules hold the design together:
 
 1. **Adapters contain no rules.** A Tauri command or an MCP tool builds an `Actor`, calls
    one service function and maps the result. The same refusal reaches the UI and an agent.
-2. **Components do not know about Tauri.** They call `HoustonClient`. A browser or hosted
+2. **Components do not know about Tauri.** They call `ProdometerClient`. A browser or hosted
    build later supplies a different implementation of the same interface.
 
 ## The Actor
@@ -86,7 +86,7 @@ Backlog ─► To Do ─► In Progress ─► In Review ─► Done
 | Persistent | Database records | Human directly; agents by approved proposal |
 | Working | Database records | Human and authorized agents; every change is logged |
 | Historical | Database records, append-only | New records only; corrections supersede |
-| Repository documents (AGENTS.md) | The file on disk | Human through Houston; agents by approved proposal |
+| Repository documents (AGENTS.md) | The file on disk | Human through Prodometer; agents by approved proposal |
 
 A proposal records the hash of what it intends to change. Approval re-reads the target; if
 the hash differs the proposal becomes a conflict to resolve instead of an overwrite. File
@@ -97,7 +97,7 @@ writes go to a temporary file and are renamed into place.
 The desktop process hosts one Streamable HTTP endpoint on `127.0.0.1`. See
 [adr/0003-mcp-hosting.md](adr/0003-mcp-hosting.md) and [mcp-tools.md](mcp-tools.md).
 
-The current MCP revision (2026-07-28) has no protocol-level sessions, so Houston cannot tie
+The current MCP revision (2026-07-28) has no protocol-level sessions, so Prodometer cannot tie
 an agent to a connection. `register_agent_session` returns a session id that the agent sends
 back as an argument; the core checks on every call that the session belongs to the
 credential presenting it.

@@ -4,15 +4,16 @@
 // figure has evidence written against it. They are shown side by side and never added.
 // A vendor quote is what buying instead would cost: a comparison, not a saving.
 
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { VALUE_CATEGORIES, type Cadence, type Certainty, type Id, type ValueCategory, type ValueEntry, type ValueSummary } from '../../domain/types';
 import type { ValueEntryInput } from '../../services/client';
 import { Dialog, ErrorNote, Field, Loading, Section, fieldError } from '../../ui/components';
-import { CADENCE_LABEL, VALUE_CATEGORY_LABEL, formatDate, formatHours, formatMoney, parseMoney, plural, todayIso } from '../../ui/format';
+import { CADENCE_LABEL, VALUE_CATEGORY_LABEL, formatDate, formatHours, formatMoney, parseMoney, todayIso } from '../../ui/format';
 import { Select } from '../../ui/Select';
 import { CADENCE_ICON, CERTAINTY_ICON, VALUE_CATEGORY_ICON, enumOptions } from '../../ui/icons';
 import { DatePicker } from '../../ui/DatePicker';
+import { CountOf, Ticker } from '../../ui/Ticker';
 
 export function ValueFigures({ summary }: { summary: ValueSummary }) {
   const currencies = Object.entries(summary.byCurrency);
@@ -26,22 +27,22 @@ export function ValueFigures({ summary }: { summary: ValueSummary }) {
         <div className="figures figures-4" key={currency}>
           <div>
             <div className="figure-label">Verified benefit</div>
-            <div className="figure-value">{formatMoney(totals.verifiedBenefit, currency)}</div>
+            <div className="figure-value"><Ticker value={totals.verifiedBenefit} format={(n) => formatMoney(n, currency)} /></div>
             <div className="figure-sub">With evidence</div>
           </div>
           <div>
             <div className="figure-label">Projected benefit</div>
-            <div className="figure-value">{formatMoney(totals.projectedBenefit, currency)}</div>
+            <div className="figure-value"><Ticker value={totals.projectedBenefit} format={(n) => formatMoney(n, currency)} /></div>
             <div className="figure-sub">Estimate, not verified</div>
           </div>
           <div>
             <div className="figure-label">Cost, verified</div>
-            <div className="figure-value">{formatMoney(totals.costs.verified, currency)}</div>
-            <div className="figure-sub">{totals.costs.projected > 0 ? `${formatMoney(totals.costs.projected, currency)} more projected` : 'No projected cost'}</div>
+            <div className="figure-value"><Ticker value={totals.costs.verified} format={(n) => formatMoney(n, currency)} /></div>
+            <div className="figure-sub">{totals.costs.projected > 0 ? <><Ticker value={totals.costs.projected} format={(n) => formatMoney(n, currency)} /> more projected</> : 'No projected cost'}</div>
           </div>
           <div>
             <div className="figure-label">Vendor alternative</div>
-            <div className="figure-value">{formatMoney(totals.vendorReference, currency)}</div>
+            <div className="figure-value"><Ticker value={totals.vendorReference} format={(n) => formatMoney(n, currency)} /></div>
             <div className="figure-sub">Quote, for reference</div>
           </div>
         </div>
@@ -50,15 +51,15 @@ export function ValueFigures({ summary }: { summary: ValueSummary }) {
         <div className="figures figures-4">
           <div>
             <div className="figure-label">Hours saved, verified</div>
-            <div className="figure-value">{formatHours(hours.verified)}</div>
+            <div className="figure-value"><Ticker value={hours.verified} format={formatHours} /></div>
           </div>
           <div>
             <div className="figure-label">Hours saved, projected</div>
-            <div className="figure-value">{formatHours(hours.projected)}</div>
+            <div className="figure-value"><Ticker value={hours.projected} format={formatHours} /></div>
           </div>
           <div>
             <div className="figure-label">Operational improvements</div>
-            <div className="figure-value">{summary.operationalImprovements}</div>
+            <div className="figure-value"><Ticker value={summary.operationalImprovements} /></div>
             <div className="figure-sub">Described, not priced</div>
           </div>
         </div>
@@ -67,10 +68,11 @@ export function ValueFigures({ summary }: { summary: ValueSummary }) {
   );
 }
 
-function entryAmount(entry: ValueEntry): string {
-  if (entry.category === 'hours_saved') return entry.hoursHundredths === null ? '—' : formatHours(entry.hoursHundredths);
+function entryAmount(entry: ValueEntry): ReactNode {
+  if (entry.category === 'hours_saved') return entry.hoursHundredths === null ? '—' : <Ticker value={entry.hoursHundredths} format={formatHours} />;
   if (entry.amountMinor === null) return '—';
-  return formatMoney(entry.amountMinor, entry.currency);
+  const currency = entry.currency;
+  return <Ticker value={entry.amountMinor} format={(n) => formatMoney(n, currency)} />;
 }
 
 function EntryDialog({ projectId, entry, onClose }: { projectId: Id; entry?: ValueEntry; onClose: () => void }) {
@@ -280,7 +282,7 @@ export function ValuePanel({ projectId }: { projectId: Id }) {
           </table>
         ) : null}
       </Section>
-      <p className="faint">{plural(entries.data?.length ?? 0, 'figure')} recorded for this project.</p>
+      <p className="faint"><CountOf count={entries.data?.length ?? 0} one="figure" /> recorded for this project.</p>
       {dialog ? <EntryDialog projectId={projectId} {...dialog} onClose={() => setDialog(null)} /> : null}
     </div>
   );

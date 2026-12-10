@@ -3,7 +3,8 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import type { AttentionReason, Priority, Progress, ProjectStatus, SessionState, Task } from '../domain/types';
-import type { HoustonError } from '../services/client';
+import type { ProdometerError } from '../services/client';
+import { Ticker } from './Ticker';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL, SESSION_STATE_LABEL, dueLabel, reasonLabel, reasonTone } from './format';
 
 export function Dialog({ title, onClose, wide, children }: { title: ReactNode; onClose: () => void; wide?: boolean; children: ReactNode }) {
@@ -60,12 +61,12 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
 }
 
 /** The message for one field, if the refusal names it. */
-export function fieldError(error: HoustonError | null, field: string): string | null {
+export function fieldError(error: ProdometerError | null, field: string): string | null {
   return error && error.field === field ? error.message : null;
 }
 
 /** Shows a refusal that is not tied to a field already shown beside its control. */
-export function ErrorNote({ error, fields = [] }: { error: HoustonError | null | undefined; fields?: string[] }) {
+export function ErrorNote({ error, fields = [] }: { error: ProdometerError | null | undefined; fields?: string[] }) {
   if (!error || (error.field && fields.includes(error.field))) return null;
   return (
     <div className="note note-error" role="alert">
@@ -83,7 +84,7 @@ export function ProgressBar({ progress }: { progress: Progress }) {
     <div className="progress-cell" title={progress.basis}>
       <div className="progress">
         <div className="progress-track">{progress.percent === null ? null : <div className="progress-fill" style={{ width: `${progress.percent}%` }} />}</div>
-        <span className="progress-value">{progress.percent === null ? '—' : `${progress.percent}%`}</span>
+        <span className="progress-value">{progress.percent === null ? '—' : <Ticker value={progress.percent} format={(n) => `${n}%`} />}</span>
       </div>
       <div className="row-sub">{progress.basis}</div>
     </div>
@@ -137,14 +138,17 @@ export function ReasonBadges({ reasons }: { reasons: AttentionReason[] }) {
   );
 }
 
-/** The badges that say what state a task is in beyond its column. */
-export function TaskBadges({ task }: { task: Pick<Task, 'isBlocked' | 'priority' | 'dueDate' | 'status' | 'reviewState'> }) {
+/**
+ * The badges that say what state a task is in beyond its column. A task card shows its
+ * priority as an icon of its own, so it leaves the priority badge out (`withPriority`).
+ */
+export function TaskBadges({ task, withPriority = true }: { task: Pick<Task, 'isBlocked' | 'priority' | 'dueDate' | 'status' | 'reviewState'>; withPriority?: boolean }) {
   const due = task.dueDate && task.status !== 'done' ? dueLabel(task.dueDate) : null;
   return (
     <>
       {task.isBlocked ? <span className="badge badge-blocked">Blocked</span> : null}
       {task.status === 'in_progress' && task.reviewState === 'changes_requested' ? <span className="badge badge-review">Changes requested</span> : null}
-      <PriorityBadge priority={task.priority} />
+      {withPriority ? <PriorityBadge priority={task.priority} /> : null}
       {due ? <span className={due.overdue ? 'badge badge-attention' : 'badge badge-plain'}>{due.text}</span> : null}
     </>
   );

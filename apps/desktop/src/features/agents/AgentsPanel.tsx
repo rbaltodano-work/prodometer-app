@@ -1,7 +1,7 @@
 // Agent sessions for one project.
 //
 // What is shown is what each agent reported, with when it last did so. A session that
-// has gone quiet is shown as stale, never as working: Houston does not watch agents and
+// has gone quiet is shown as stale, never as working: Prodometer does not watch agents and
 // will not claim to know what one is doing.
 
 import { useAct, useLoad } from '../../app/client';
@@ -33,12 +33,12 @@ export function AgentsPanel({ projectId }: { projectId: Id }) {
 
       {capabilities.data && !capabilities.data.mcp ? (
         <div className="note">
-          Agents connect to the desktop app. Nothing can connect to the browser preview, so any sessions shown here come from the sample workspace.
+          Agents connect to the desktop app. Nothing can connect to the browser preview, so no agent sessions appear here yet.
         </div>
       ) : null}
 
       {(overlaps.data ?? []).length > 0 ? (
-        <Section title="Overlapping work areas" note="A warning only. Houston compares the paths agents declared; it does not lock files or stop either agent.">
+        <Section title="Overlapping work areas" note="A warning only. Prodometer compares the paths agents declared; it does not lock files or stop either agent.">
           <ul className="plain-list">
             {(overlaps.data ?? []).map((overlap) => (
               <li key={`${overlap.firstSessionId}:${overlap.secondSessionId}:${overlap.path}`}>
@@ -78,7 +78,7 @@ export function AgentsPanel({ projectId }: { projectId: Id }) {
                 <button
                   className="button button-small"
                   type="button"
-                  title="Ends the session in Houston and returns its task to the board. The agent process itself is not touched."
+                  title="Ends the session in Prodometer and returns its task to the board. The agent process itself is not touched."
                   onClick={() => void act.run((c) => c.endAgentSession(session.id, true))}
                 >
                   End and release task

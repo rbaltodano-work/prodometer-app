@@ -1,5 +1,5 @@
 /*
- * Houston design tokens.
+ * Prodometer design tokens.
  *
  * Components use these variables and never a raw colour or size. Light is the default;
  * dark applies when the system asks for it, and either can be forced with
@@ -55,6 +55,30 @@
   --status-neutral-soft: #eceef1;
 
   /*
+   * Commit history graph: --graph-0 is the line the newest commit is on, the others are
+   * branch lines in turn. Violet is left out: it means review. Each is at least 3:1
+   * against the card.
+   */
+  --graph-0: #2563eb;
+  --graph-1: #c76a00;
+  --graph-2: #d9413b;
+  --graph-3: #0f8577;
+  --graph-4: #c42a74;
+  --graph-5: #3b8a2f;
+
+  /*
+   * Charts. The cost comparison on the Overview: a project's verified cost, the part still
+   * projected (a lighter step of the same blue), and the bought alternative in grey.
+   * Checked for colour-blind separation; the light step is below 3:1 against the card, so
+   * every bar's amount is also printed as text.
+   */
+  --chart-cost: #2563eb;
+  --chart-cost-projected: #9ebcf7;
+  --chart-alternative: #6e737b;
+  --chart-bar-height: 10px;
+  --chart-gap: 2px;
+
+  /*
    * Typography. Inter when it is present, the system face otherwise. Nothing is fetched:
    * Inter is used only if it is installed or bundled with the app.
    * Headings are weight 500 with slightly tight tracking; large numbers tighter still.
@@ -69,6 +93,9 @@
   --text-lg: 18px;     /* dialog titles */
   --text-xl: 24px;     /* page titles */
   --text-2xl: 26px;    /* figures */
+  --text-display: 40px; /* the Overview greeting */
+  --project-body-offset: 94px; /* space between a project's tab bar and its content */
+  --text-project-title: 48px; /* a project's name at the top of its Overview */
   --leading-tight: 1.2;
   --leading-normal: 1.5;
   --weight-normal: 400;
@@ -108,13 +135,31 @@
   --shadow-popover: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 12px 32px rgb(16 24 40 / 0.12);
   --shadow-divider-top: inset 0 1px 0 var(--border);
   --shadow-divider-bottom: inset 0 -1px 0 var(--border);
+  /*
+   * The project folder icon (ui/FolderIcon.tsx); the same in both themes. Override
+   * --folder-color on an icon or a container to recolour it; its glow follows.
+   */
+  --folder-color: #84aefa;
+  --folder-sheet-color: #ffffff;
 
   /* Layout */
   --sidebar-width: 232px;
   --control-height: 34px;
+  --control-height-sm: 24px; /* a small button inside a row, such as the plus beside Projects */
+  --control-height-compact: 28px; /* a round icon button in a card header, such as the Overview's layout buttons */
+  --search-width: 640px;        /* the search panel */
+  --search-offset: 12vh;        /* how far down the window the search panel opens */
   --nav-item-height: 36px;
   --icon-size: 18px;
   --icon-size-sm: 16px; /* chevrons and checks in fields and menus */
+  --icon-size-xs: 14px; /* inside a link capsule in written text */
+  --icon-size-lg: 32px; /* the folder beside each project in the project tables and its page title */
+  --icon-size-xl: 64px; /* the folder at the top of each project card on the Projects page */
+  --status-dot-size: 20px;    /* a numbered status circle on a project card's folder */
+  --status-dot-size-sm: 18px; /* the same circle beside a project in the sidebar */
+  --status-dot-text: 11px;    /* the number in a status circle */
+  --status-dot-text-sm: 10px; /* the number in a sidebar status circle */
+  --status-dot-overlap: 8px;  /* how far each circle in a row tucks under the next */
   --menu-min-width: 216px;
   --date-menu-width: 284px;
   --icon-stroke: 1.5;
@@ -127,14 +172,23 @@
   --ease-back: cubic-bezier(0.83, 0, 0.45, 1);
   --duration-fast: 220ms;   /* hover, focus, selected, press */
   --duration-normal: 380ms; /* a size change, a moving selection */
+  --duration-drag: 240ms;   /* board cards making room for a drag, and a dropped card settling */
   --duration-popup: 200ms;  /* menus, popovers and dialogs settling in or out */
   --duration-page: 320ms;   /* a page arriving */
   --duration-enter: 480ms;  /* sections, cards and rows rising in */
   --duration-slow: 820ms;   /* values drawing in */
   --duration-theme: 600ms;  /* every colour easing to a new theme together */
+  --duration-fold: 250ms;     /* a sidebar list folding open or closed, from start to end */
+  --stagger-fold: 30ms;       /* between one folding row and the next */
+  --stagger-cards: 90ms;      /* between one project card rising in and the next */
+  --duration-tree-row: 55ms;  /* the commit graph drawing itself through one row, bottom to top */
   --board-column-width: 272px; /* narrowest a board column (and its cards) may get */
   --drag-tilt: 8deg;            /* how far a carried board card leans clockwise */
   --drop-line-weight: 3px;      /* the line marking where a dragged card will land */
+  --commit-row-height: 40px; /* one commit in a repository's history; commitGraph's ROW matches it */
+  --commit-lane-width: 18px; /* one lane of the history graph; commitGraph's LANE matches it */
+  --commit-card-width: 340px; /* the card shown over a hovered commit */
+  --repos-side-width: 340px;  /* the Link a repository column beside a project's repositories */
 }
 
 /*
@@ -177,6 +231,16 @@
   --status-ok-soft: #142a1f;
   --status-neutral: #a9a9a9;
   --status-neutral-soft: #272727;
+  --graph-0: #7fa8ff;
+  --graph-1: #f0a33a;
+  --graph-2: #f2807a;
+  --graph-3: #3cc7b6;
+  --graph-4: #f27bb0;
+  --graph-5: #7fcf6b;
+
+  --chart-cost: #4f86f7;
+  --chart-cost-projected: #2b4a8a;
+  --chart-alternative: #8a8f96;
 
   --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.04),
     0 1px 2px rgb(0 0 0 / 0.3);
@@ -220,6 +284,16 @@
     --status-ok-soft: #142a1f;
     --status-neutral: #a9a9a9;
     --status-neutral-soft: #272727;
+    --graph-0: #7fa8ff;
+    --graph-1: #f0a33a;
+    --graph-2: #f2807a;
+    --graph-3: #3cc7b6;
+    --graph-4: #f27bb0;
+    --graph-5: #7fcf6b;
+
+    --chart-cost: #4f86f7;
+    --chart-cost-projected: #2b4a8a;
+    --chart-alternative: #8a8f96;
 
     --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.04),
       0 1px 2px rgb(0 0 0 / 0.3);
@@ -233,10 +307,15 @@
   :root {
     --duration-fast: 0ms;
     --duration-normal: 0ms;
+    --duration-drag: 0ms;
     --duration-popup: 0ms;
     --duration-page: 0ms;
     --duration-enter: 0ms;
     --duration-slow: 0ms;
     --duration-theme: 0ms;
+    --duration-fold: 0ms;
+    --stagger-fold: 0ms;
+    --stagger-cards: 0ms;
+    --duration-tree-row: 0ms;
   }
 }

@@ -4,7 +4,7 @@ Date: 2026-12-09 · Status: accepted
 
 ## Context
 
-Houston must run locally on Windows and macOS with no server, stay small, and keep its
+Prodometer must run locally on Windows and macOS with no server, stay small, and keep its
 rules in one place that both a desktop UI and an MCP server use.
 
 ## Decision

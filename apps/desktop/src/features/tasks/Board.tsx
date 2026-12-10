@@ -2,21 +2,24 @@
 //
 // Two ways to move a card, which do the same thing through the same call:
 //   - drag it with a pointer;
-//   - the "Move" menu on each card, which works from the keyboard and with a screen reader.
+//   - open it: the task popup's Column field and its "Move up" / "Move down" buttons work
+//     from the keyboard and with a screen reader.
 //
 // "Blocked" is a flag on a card, not a column: a blocked task stays where it is.
 
 import { DndContext, DragOverlay, PointerSensor, defaultDropAnimation, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type DropAnimation } from '@dnd-kit/core';
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { href, setQuery, useRoute } from '../../app/router';
 import { PRIORITIES, TASK_STATUSES, type Id, type Priority, type Task, type TaskStatus } from '../../domain/types';
 import type { TaskPlacement } from '../../services/client';
 import { ErrorNote, Loading } from '../../ui/components';
 import { PRIORITY_LABEL, TASK_STATUS_LABEL } from '../../ui/format';
+import { confettiFrom } from '../../ui/confetti';
 import { Select } from '../../ui/Select';
+import { Ticker } from '../../ui/Ticker';
 import { ACTOR_ICON, ALL_ICON, PRIORITY_ICON, PROJECT_ICON, UNASSIGNED_ICON, enumOptions } from '../../ui/icons';
-import { TaskCardFace, type MoveChoice, type TaskCardProps } from './TaskCard';
+import { TaskCardFace, type TaskCardProps } from './TaskCard';
 
 type AssigneeFilter = 'anyone' | 'me' | 'agents' | 'unassigned';
 
@@ -33,18 +36,18 @@ interface Motion {
   easing: string;
 }
 
-/** The app's curve and its duration for things moving into place, from the style tokens. */
+/** The app's curve and the board's drag duration, from the style tokens. */
 function readMotion(): Motion {
   const style = getComputedStyle(document.documentElement);
-  const duration = Number.parseFloat(style.getPropertyValue('--duration-normal'));
+  const duration = Number.parseFloat(style.getPropertyValue('--duration-drag'));
   const easing = style.getPropertyValue('--ease').trim();
-  return { duration: Number.isFinite(duration) ? duration : 380, easing: easing || 'ease' };
+  return { duration: Number.isFinite(duration) ? duration : 240, easing: easing || 'ease' };
 }
 
 /**
  * The lifted card tilts while it is carried (see `.card-overlay` in app.css). On release it
  * glides into place and straightens on the same curve and in the same time as the cards
- * moving around it.
+ * moving around it (`--duration-drag`, quicker than the app's other movement).
  */
 function makeDropAnimation(motion: Motion): DropAnimation {
   return {
@@ -123,6 +126,11 @@ export function Board({ projectId }: { projectId?: Id }) {
   const [pending, setPending] = useState<(Slot & { task: Task }) | null>(null);
   // True from a drop until the next drag: CSS transitions stop and `glide` moves things instead.
   const [settled, setSettled] = useState(false);
+  // From picking a card up until its drop has glided into place, the board moves its own
+  // cards (`glide` and the slot styles), and the app-wide layout motion keeps out of it.
+  const [ownMotion, setOwnMotion] = useState(false);
+  const ownMotionTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(ownMotionTimer.current), []);
   const boardRef = useRef<HTMLDivElement>(null);
   // Where every card and column was drawn at the moment of a drop, and which card dropped.
   const beforeDrop = useRef<{ rects: Map<string, DOMRect>; dropped: string } | null>(null);
@@ -169,16 +177,18 @@ export function Board({ projectId }: { projectId?: Id }) {
     beforeDrop.current = { rects, dropped: `card:${dropped}` };
   }
 
-  function move(task: Task, placement: TaskPlacement) {
-    void act.run((c) => c.moveTask(task.id, placement));
-  }
-
-  function moveByMenu(task: Task, choice: MoveChoice) {
-    const column = (columns.get(task.status) ?? []).filter((t) => t.id !== task.id);
-    const index = (columns.get(task.status) ?? []).findIndex((t) => t.id === task.id);
-    if (choice === 'up') move(task, placeAt(task.status, column, Math.max(0, index - 1)));
-    else if (choice === 'down') move(task, placeAt(task.status, column, Math.min(column.length, index + 1)));
-    else if (choice !== task.status) move(task, { status: choice });
+  /** Confetti from a card that has just been moved into Done, once its move has settled. */
+  function celebrate(task: Task, saved: boolean) {
+    if (!saved || task.status === 'done') return;
+    // Drawn between the cards and their columns: behind every card, in front of the rest.
+    window.setTimeout(
+      () =>
+        confettiFrom(boardRef.current?.querySelector(`[data-flip="card:${task.id}"]`) ?? null, {
+          behind: () => [...(boardRef.current?.querySelectorAll('.card') ?? [])],
+          within: () => boardRef.current,
+        }),
+      motion.duration,
+    );
   }
 
   /** The slot under the pointer, or null when dropping here would leave the card where it is. */
@@ -218,6 +228,8 @@ export function Board({ projectId }: { projectId?: Id }) {
   }
 
   function onDragStart(event: DragStartEvent) {
+    window.clearTimeout(ownMotionTimer.current);
+    setOwnMotion(true);
     setDragging(String(event.active.id));
     setDragHeight(event.active.rect.current.initial?.height ?? 0);
     setSettled(false);
@@ -226,6 +238,8 @@ export function Board({ projectId }: { projectId?: Id }) {
   function endDrag() {
     setDragging(null);
     updateSlot(null);
+    // A little longer than the drop animation and the glide, which share one duration.
+    ownMotionTimer.current = window.setTimeout(() => setOwnMotion(false), motion.duration + 100);
   }
 
   function onDragEnd(event: DragEndEvent) {
@@ -239,7 +253,12 @@ export function Board({ projectId }: { projectId?: Id }) {
     const index = target.beforeId ? column.findIndex((t) => t.id === target.beforeId) : column.length;
     // Show the card in its new place at once, so it lands there, then save the move.
     setPending({ ...target, task });
-    void act.run((c) => c.moveTask(task.id, placeAt(target.status, column, index))).finally(() => setPending(null));
+    void act
+      .run((c) => c.moveTask(task.id, placeAt(target.status, column, index)))
+      .then((saved) => {
+        if (target.status === 'done') celebrate(task, saved);
+      })
+      .finally(() => setPending(null));
   }
 
   if (tasks.isPending) return <Loading what="tasks" />;
@@ -248,7 +267,7 @@ export function Board({ projectId }: { projectId?: Id }) {
   const draggedTask = dragging ? visible.find((t) => t.id === dragging) : undefined;
 
   return (
-    <div>
+    <div data-layout={ownMotion ? 'none' : undefined}>
       <div className="toolbar" role="search" aria-label="Filter tasks">
         <input className="input" type="search" placeholder="Find a task" aria-label="Find a task" value={search} onChange={(e) => setSearch(e.target.value)} />
         {projectId ? null : (
@@ -283,7 +302,7 @@ export function Board({ projectId }: { projectId?: Id }) {
         <span className="spacer" />
         {filtered ? (
           <span className="faint">
-            Showing {visible.length} of {tasks.data?.length ?? 0}
+            Showing <Ticker value={visible.length} /> of <Ticker value={tasks.data?.length ?? 0} />
           </span>
         ) : null}
       </div>
@@ -323,10 +342,8 @@ export function Board({ projectId }: { projectId?: Id }) {
                       task={task}
                       slot={here === null ? null : here.beforeId === task.id ? 'line' : index >= shiftFrom ? 'shift' : null}
                       projectName={projectId ? null : (projectNames.get(task.projectId) ?? null)}
-                      canMoveUp={index > 0}
-                      canMoveDown={index < list.length - 1}
                       onOpen={() => setQuery(route, { task: task.id })}
-                      onMove={(choice) => moveByMenu(task, choice)}
+                      onPriority={(priority) => void act.run((c) => c.updateTask(task.id, { priority }))}
                     />
                   ))}
                 </Column>
@@ -335,7 +352,7 @@ export function Board({ projectId }: { projectId?: Id }) {
           </div>
           <DragOverlay dropAnimation={dropAnimation}>
             {/* Drawn exactly like the card on the board, so it lands without changing size. */}
-            {draggedTask ? <TaskCardFace task={draggedTask} projectName={projectId ? null : (projectNames.get(draggedTask.projectId) ?? null)} onMove={() => undefined} overlay /> : null}
+            {draggedTask ? <TaskCardFace task={draggedTask} projectName={projectId ? null : (projectNames.get(draggedTask.projectId) ?? null)} overlay /> : null}
           </DragOverlay>
         </DndContext>
       )}
@@ -349,7 +366,7 @@ function Column({ status, tasks, slotAtEnd, children }: { status: TaskStatus; ta
     <section className="column" ref={setNodeRef} data-flip={`col:${status}`} data-slot-end={slotAtEnd} aria-label={`${TASK_STATUS_LABEL[status]}, ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}>
       <div className="column-header">
         {TASK_STATUS_LABEL[status]}
-        <span className="count">{tasks.length}</span>
+        <span className="count"><Ticker value={tasks.length} /></span>
       </div>
       <ul className="column-cards">
         {children}

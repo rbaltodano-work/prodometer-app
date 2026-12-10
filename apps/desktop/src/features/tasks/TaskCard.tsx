@@ -1,55 +1,42 @@
 // The face of a task card: the same on the board, while it is carried, and on the Overview.
-// Clicking the title opens the task; the "Move" menu changes its status from the keyboard.
+// Clicking the title opens the task, whose popup changes its column and its place in it from
+// the keyboard. The icon at the top right is the task's priority; where the card is given
+// `onPriority`, clicking the icon opens a menu that changes it.
 
-import { TASK_STATUSES, type Task, type TaskStatus } from '../../domain/types';
+import { PRIORITIES, type Priority, type Task } from '../../domain/types';
 import { TaskBadges, assigneeLabel } from '../../ui/components';
-import { TASK_STATUS_LABEL } from '../../ui/format';
+import { PRIORITY_LABEL } from '../../ui/format';
+import { PRIORITY_ICON, enumOptions } from '../../ui/icons';
 import { Select } from '../../ui/Select';
-import { MOVE_DOWN_ICON, MOVE_UP_ICON, TASK_STATUS_ICON } from '../../ui/icons';
 
-/** A choice from the Move menu: another status, or one place up or down in the column. */
-export type MoveChoice = TaskStatus | 'up' | 'down';
+const PRIORITY_OPTIONS = enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON);
 
 export interface TaskCardProps {
   task: Task;
   projectName: string | null;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
   onOpen?: () => void;
-  onMove?: (choice: MoveChoice) => void;
+  /** Lets the priority icon change the priority. Without it the icon only shows it. */
+  onPriority?: (priority: Priority) => void;
   /** Drawn as the card being carried in a drag. */
   overlay?: boolean;
 }
 
-export function TaskCardFace({ task, projectName, canMoveUp, canMoveDown, onOpen, onMove, overlay }: TaskCardProps) {
+export function TaskCardFace({ task, projectName, onOpen, onPriority, overlay }: TaskCardProps) {
   const body = (
     <>
       <div className="card-top">
         <span>{task.displayId}</span>
         {projectName ? <span className="assignee">{projectName}</span> : null}
+        <PriorityIcon task={task} onChange={overlay ? undefined : onPriority} />
       </div>
       <button className="card-title" type="button" onClick={onOpen}>
         {task.title}
       </button>
       <div className="card-badges">
-        <TaskBadges task={task} />
+        <TaskBadges task={task} withPriority={false} />
       </div>
       <div className="card-foot">
         <span className="assignee">{assigneeLabel(task)}</span>
-        {onMove ? (
-          <Select<MoveChoice>
-            className="card-move"
-            aria-label={`Move ${task.displayId}`}
-            value=""
-            placeholder="Move"
-            options={[
-              ...TASK_STATUSES.filter((s) => s !== task.status).map((s) => ({ value: s, label: `To ${TASK_STATUS_LABEL[s]}`, icon: TASK_STATUS_ICON[s] })),
-              ...(canMoveUp ? [{ value: 'up' as const, label: 'Up one', icon: MOVE_UP_ICON }] : []),
-              ...(canMoveDown ? [{ value: 'down' as const, label: 'Down one', icon: MOVE_DOWN_ICON }] : []),
-            ]}
-            onChange={onMove}
-          />
-        ) : null}
       </div>
     </>
   );
@@ -63,5 +50,30 @@ export function TaskCardFace({ task, projectName, canMoveUp, canMoveDown, onOpen
     </div>
   ) : (
     body
+  );
+}
+
+function PriorityIcon({ task, onChange }: { task: Task; onChange?: (priority: Priority) => void }) {
+  const text = `${PRIORITY_LABEL[task.priority]} priority`;
+  const className = `card-priority priority-${task.priority}`;
+  if (onChange) {
+    return (
+      <Select<Priority>
+        className={className}
+        aria-label={`Priority of ${task.displayId}`}
+        title={`${text}. Click to change it.`}
+        iconOnly
+        align="end"
+        value={task.priority}
+        options={PRIORITY_OPTIONS}
+        onChange={onChange}
+      />
+    );
+  }
+  const Icon = PRIORITY_ICON[task.priority];
+  return (
+    <span className={className} role="img" aria-label={text} title={text}>
+      <Icon className="select-icon" aria-hidden="true" />
+    </span>
   );
 }

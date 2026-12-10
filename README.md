@@ -76,7 +76,7 @@ C++ Build Tools and WebView2; on macOS the Xcode command line tools.
 
 ```sh
 npm install                      # once
-npm run dev                      # the interface in a browser, http://127.0.0.1:5173/
+npm run dev                      # the interface in a browser, http://127.0.0.1:5174/
 npm run test:ui                  # stand-in backend rules and interface tests
 npm run typecheck
 npm run build                    # production build of the interface

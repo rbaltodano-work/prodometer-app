@@ -1,9 +1,9 @@
 {
-  "name": "houston",
+  "name": "prodometer",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Houston: local-first mission control for engineers coordinating projects and AI coding agents.",
+  "description": "Prodometer: local-first mission control for engineers coordinating projects and AI coding agents.",
   "engines": {
     "node": ">=24"
   },
@@ -11,11 +11,11 @@
     "apps/desktop"
   ],
   "scripts": {
-    "dev": "npm run dev -w @houston/desktop",
-    "build": "npm run build -w @houston/desktop",
-    "typecheck": "npm run typecheck -w @houston/desktop",
-    "test": "npm run test:schema && npm run test -w @houston/desktop",
+    "dev": "npm run dev -w @prodometer/desktop",
+    "build": "npm run build -w @prodometer/desktop",
+    "typecheck": "npm run typecheck -w @prodometer/desktop",
+    "test": "npm run test:schema && npm run test -w @prodometer/desktop",
     "test:schema": "node --test \"tools/schema-tests/*.test.mjs\"",
-    "test:ui": "npm run test -w @houston/desktop"
+    "test:ui": "npm run test -w @prodometer/desktop"
   }
 }

@@ -1,4 +1,4 @@
-// These cases mirror the unit tests in crates/houston-core/src/domain, with the same
+// These cases mirror the unit tests in crates/prodometer-core/src/domain, with the same
 // inputs and expected values, so the shared rules are exercised even where the Rust
 // tests cannot be run.
 

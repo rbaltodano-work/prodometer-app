@@ -1,6 +1,6 @@
 // Rules for the in-browser stand-in backend.
 //
-// These are line-for-line ports of crates/houston-core/src/domain (date, rank, attention,
+// These are line-for-line ports of crates/prodometer-core/src/domain (date, rank, attention,
 // progress, value, agent, scope). The Rust versions are the real ones; these exist so the
 // stand-in behaves the same way, and so the shared test cases can run before the native
 // toolchain is available. If a rule changes, change the Rust first and port it here.

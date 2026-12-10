@@ -1,10 +1,12 @@
-// In-browser stand-in for the Houston backend.
+// In-browser stand-in for the Prodometer backend.
 //
-// It implements HoustonClient against a key-value store (localStorage in the browser, a
+// It implements ProdometerClient against a key-value store (localStorage in the browser, a
 // Map in tests) so the interface can be built and used before the Rust core and desktop
 // shell exist. It is a development double, not the product's backend:
 //
-//   * it has no Git, GitHub, MCP or file access, and says so through `capabilities()`;
+//   * it has no GitHub or MCP access, and says so through `capabilities()`; it reads Git
+//     only through a `git` reader, which the dev server supplies (preview-git.mjs), and
+//     Markdown files in linked repositories only through `documents` (preview-documents.mjs);
 //   * each workspace is kept under its own storage key, mirroring one database file each;
 //   * the rules it applies are ports of the Rust domain rules (see rules.ts).
 //
@@ -18,8 +20,11 @@ import type {
   Capabilities,
   ChecklistItem,
   Communication,
+  ContextDocument,
+  ContextDocumentContent,
   ContextProposal,
   ContextRecord,
+  DocumentOutline,
   Id,
   IsoDate,
   Milestone,
@@ -31,6 +36,9 @@ import type {
   ProjectDetail,
   ProjectSummary,
   Repository,
+  RepositoryStatus,
+  SearchKind,
+  SearchResult,
   Task,
   TaskComment,
   TaskDetail,
@@ -41,7 +49,7 @@ import type {
   Workspace,
 } from '../../domain/types';
 import { CHANNELS, CONTEXT_CATEGORIES, PRIORITIES, PROGRESS_METHODS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES } from '../../domain/types';
-import { HoustonError, type HoustonClient, type ProjectInput, type TaskInput, type ValueEntryInput } from '../client';
+import { ProdometerError, type ProdometerClient, type ProjectInput, type TaskInput, type ValueEntryInput } from '../client';
 import {
   assessAttention,
   compareAttention,
@@ -57,6 +65,9 @@ import {
   summarizeValue,
   type ReportedStatus,
 } from './rules';
+import { folderStatus, type GitReader } from './gitReader';
+import type { DocumentFileInfo, DocumentFiles } from './documentFiles';
+import { excerpt, matchScore, type Searchable } from './search';
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -119,6 +130,8 @@ interface WorkspaceData {
   links: TaskLink[];
   dependencies: Array<{ taskId: Id; dependsOnTaskId: Id }>;
   contextRecords: ContextRecord[];
+  /** Where each repository document is and what was last seen of it; never its text. */
+  contextDocuments: StoredDocument[];
   proposals: StoredProposal[];
   sessions: StoredSession[];
   credentials: Array<AgentCredential & { tokenHash: string }>;
@@ -134,17 +147,53 @@ interface Registry {
   activeId: Id;
 }
 
-const REGISTRY_KEY = 'houston.registry.v1';
-const workspaceKey = (id: Id) => `houston.workspace.v1.${id}`;
+const REGISTRY_KEY = 'prodometer.registry.v1';
+const workspaceKey = (id: Id) => `prodometer.workspace.v1.${id}`;
 
 const emptyWorkspace = (): WorkspaceData => ({
   projects: [], taskCounters: {}, repositories: [], milestones: [], tasks: [], checklist: [], comments: [], links: [],
-  dependencies: [], contextRecords: [], proposals: [], sessions: [], credentials: [], activity: [], notifications: [],
+  dependencies: [], contextRecords: [], contextDocuments: [], proposals: [], sessions: [], credentials: [], activity: [], notifications: [],
   communications: [], communicationTasks: [], valueEntries: [],
 });
 
-const fail = (code: HoustonError['code'], message: string, field?: string): never => {
-  throw new HoustonError(code, message, field);
+/** A row of `context_document`, plus the last-seen size and modification time for display. */
+interface StoredDocument {
+  id: Id;
+  projectId: Id;
+  repositoryId: Id;
+  relativePath: string;
+  kind: 'agents_md' | 'document';
+  lastSeenHash: string | null;
+  lastSeenSize: number | null;
+  lastModifiedAt: number | null;
+  lastCheckedAt: number | null;
+  isMissing: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Instruction files Prodometer recognises at a repository's root. */
+const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'];
+
+/** Shown without being added: instruction files and README.md at the root, and everything under docs/. */
+export function isAutomaticDocument(path: string): boolean {
+  return INSTRUCTION_FILES.includes(path) || path === 'README.md' || path.startsWith('docs/');
+}
+
+/** A repository-relative Markdown path with forward slashes, or an invalid_input error. Mirrors the `context_document.relative_path` check. */
+export function checkDocumentPath(path: string): string {
+  const unified = path.trim().replaceAll('\\', '/');
+  if (unified === '' || unified.startsWith('/') || unified.includes(':')) fail('invalid_input', 'Give a path inside the repository, such as docs/plan.md.', 'path');
+  const segments = unified.split('/');
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) fail('invalid_input', 'The path must not contain empty, "." or ".." parts.', 'path');
+  if (!/\.md$/i.test(unified)) fail('invalid_input', 'Only Markdown (.md) files can be shown here.', 'path');
+  return unified;
+}
+
+const documentKind = (path: string): StoredDocument['kind'] => (INSTRUCTION_FILES.includes(path) ? 'agents_md' : 'document');
+
+const fail = (code: ProdometerError['code'], message: string, field?: string): never => {
+  throw new ProdometerError(code, message, field);
 };
 
 const required = (value: string | undefined, field: string, label: string): string => {
@@ -185,12 +234,21 @@ export interface MemoryClientOptions {
   store?: KeyValueStore;
   now?: () => number;
   newId?: () => Id;
+  /** The folder the store writes to, when it is files on disk; reported by capabilities(). */
+  dataLocation?: string | null;
+  /** Reads linked folders with Git; without one, repositories cannot be read. */
+  git?: GitReader | null;
+  /** Reads and writes Markdown files in linked repositories; without one, none are shown. */
+  documents?: DocumentFiles | null;
 }
 
-export class MemoryClient implements HoustonClient {
+export class MemoryClient implements ProdometerClient {
   private readonly store: KeyValueStore;
   private readonly now: () => number;
   private readonly newId: () => Id;
+  private readonly dataLocation: string | null;
+  private readonly git: GitReader | null;
+  private readonly documents: DocumentFiles | null;
   private registry: Registry;
   private readonly cache = new Map<Id, WorkspaceData>();
 
@@ -198,6 +256,9 @@ export class MemoryClient implements HoustonClient {
     this.store = options.store ?? memoryStore();
     this.now = options.now ?? (() => Date.now());
     this.newId = options.newId ?? (() => crypto.randomUUID());
+    this.dataLocation = options.dataLocation ?? null;
+    this.git = options.git ?? null;
+    this.documents = options.documents ?? null;
     this.registry = this.loadRegistry();
   }
 
@@ -351,7 +412,7 @@ export class MemoryClient implements HoustonClient {
   // ---- Capabilities -------------------------------------------------------
 
   async capabilities(): Promise<Capabilities> {
-    return { backend: 'browser-preview', localGit: false, github: false, mcp: false, repositoryFiles: false };
+    return { backend: 'browser-preview', localGit: this.git !== null, github: false, mcp: false, repositoryFiles: this.documents !== null, dataLocation: this.dataLocation };
   }
 
   // ---- Workspaces ---------------------------------------------------------
@@ -433,6 +494,7 @@ export class MemoryClient implements HoustonClient {
       openTasks: open.length,
       inReview: open.filter((t) => t.status === 'in_review').length,
       blocked: open.filter((t) => t.isBlocked).length,
+      overdue: open.filter((t) => t.dueDate !== null && t.dueDate < this.today()).length,
       activeAgents: data.sessions.filter((s) => s.projectId === project.id && isActiveState(this.sessionView(s).state)).length,
       repositoryCount: data.repositories.filter((r) => r.projectId === project.id).length,
       nextMilestone: upcoming[0] ? { ...upcoming[0] } : null,
@@ -540,6 +602,7 @@ export class MemoryClient implements HoustonClient {
     data.dependencies = data.dependencies.filter((d) => !taskIds.has(d.taskId) && !taskIds.has(d.dependsOnTaskId));
     data.communicationTasks = data.communicationTasks.filter((c) => !taskIds.has(c.taskId));
     data.contextRecords = data.contextRecords.filter((r) => !recordIds.has(r.id));
+    data.contextDocuments = data.contextDocuments.filter((d) => d.projectId !== id);
     data.proposals = data.proposals.filter((p) => p.projectId !== id);
     data.sessions = data.sessions.filter((s) => s.projectId !== id);
     data.activity = data.activity.filter((e) => e.projectId !== id);
@@ -574,9 +637,22 @@ export class MemoryClient implements HoustonClient {
     const data = this.data();
     const repository = data.repositories.find((r) => r.id === id) ?? fail('not_found', 'Repository not found.');
     data.repositories = data.repositories.filter((r) => r.id !== id);
+    data.contextDocuments = data.contextDocuments.filter((d) => d.repositoryId !== id);
     for (const task of data.tasks) if (task.repositoryId === id) task.repositoryId = null;
     this.log({ eventType: 'repository.removed', projectId: repository.projectId, entityKind: 'repository', entityId: id, description: `Removed repository ${repository.name}. Files on disk were not touched.` });
     this.commit();
+  }
+
+  async repositoryStatus(id: Id): Promise<RepositoryStatus> {
+    const repository = this.data().repositories.find((r) => r.id === id) ?? fail('not_found', 'Repository not found.');
+    const checkedAt = this.now();
+    if (!repository.localPath) {
+      return { repositoryId: id, ...folderStatus({ state: 'no_folder', checkedAt, message: 'This link has no folder on this computer, so there is nothing for Git to read.' }) };
+    }
+    if (!this.git) {
+      return { repositoryId: id, ...folderStatus({ state: 'unavailable', checkedAt, message: 'This build cannot run Git. Start the preview with npm run dev, or use the desktop app.' }) };
+    }
+    return { repositoryId: id, ...(await this.git.read(repository.localPath)) };
   }
 
   private milestone(id: Id): Milestone {
@@ -1210,6 +1286,194 @@ export class MemoryClient implements HoustonClient {
     return { ...record };
   }
 
+  async deleteContextRecord(id: Id): Promise<void> {
+    const data = this.data();
+    const record = this.record(id);
+    if (record.category === 'historical') fail('invalid_state', 'Historical records are never removed. Add a new record that corrects this one.');
+    data.contextRecords = data.contextRecords.filter((r) => r.id !== id);
+    // A pending proposal to change it has nothing left to change.
+    for (const proposal of data.proposals) {
+      if (proposal.status === 'pending' && proposal.target.kind === 'record' && proposal.target.recordId === id) {
+        proposal.status = 'withdrawn';
+        proposal.decidedAt = this.now();
+        proposal.decisionNote = 'The record was removed.';
+      }
+    }
+    this.log({ eventType: 'context.deleted', projectId: record.projectId, entityKind: 'context_record', entityId: id, description: `Removed ${record.category} context: ${record.title}` });
+    this.commit();
+  }
+
+  // ---- Repository documents ----------------------------------------------
+  //
+  // The file on disk is the document. Stored here is only where it is and what was last
+  // seen of it (hash, size, modification time), as in the `context_document` table, so a
+  // change made outside Prodometer can be noticed and recorded.
+
+  private documentFiles(): DocumentFiles {
+    return this.documents ?? fail('unavailable', 'Repository files are read by the dev server or the desktop app. This build has neither.');
+  }
+
+  private storedDocument(id: Id): StoredDocument {
+    return this.data().contextDocuments.find((d) => d.id === id) ?? fail('not_found', 'Document not found.');
+  }
+
+  private documentView(stored: StoredDocument, checkedAt: number | null = stored.lastCheckedAt, outline: DocumentOutline | null = null): ContextDocument {
+    const repository = this.data().repositories.find((r) => r.id === stored.repositoryId);
+    return {
+      id: stored.id, projectId: stored.projectId, repositoryId: stored.repositoryId, repositoryName: repository?.name ?? 'Unknown repository',
+      path: stored.relativePath, kind: stored.kind, automatic: isAutomaticDocument(stored.relativePath), isMissing: stored.isMissing,
+      size: stored.lastSeenSize, modifiedAt: stored.lastModifiedAt, lastCheckedAt: checkedAt, outline: stored.isMissing ? null : outline,
+    };
+  }
+
+  private newDocument(repository: Repository, path: string, seen: DocumentFileInfo): StoredDocument {
+    const now = this.now();
+    const stored: StoredDocument = {
+      id: this.newId(), projectId: repository.projectId, repositoryId: repository.id, relativePath: path, kind: documentKind(path),
+      lastSeenHash: seen.hash, lastSeenSize: seen.size, lastModifiedAt: seen.modifiedAt, lastCheckedAt: now, isMissing: false, createdAt: now, updatedAt: now,
+    };
+    this.data().contextDocuments.push(stored);
+    return stored;
+  }
+
+  /** Records what is on disk now. Returns true when something changed that must be saved. */
+  private observe(stored: StoredDocument, seen: DocumentFileInfo | null): boolean {
+    if (!seen) {
+      if (stored.isMissing) return false;
+      stored.isMissing = true;
+      stored.updatedAt = this.now();
+      return true;
+    }
+    if (!stored.isMissing && stored.lastSeenHash === seen.hash) return false;
+    if (stored.lastSeenHash !== null && stored.lastSeenHash !== seen.hash) {
+      const repository = this.data().repositories.find((r) => r.id === stored.repositoryId);
+      this.log({
+        eventType: 'context.document_changed', source: 'system', actorLabel: 'Prodometer', projectId: stored.projectId, entityKind: 'context_document', entityId: stored.id,
+        description: `${stored.relativePath} in ${repository?.name ?? 'a repository'} was changed outside Prodometer`,
+      });
+    }
+    Object.assign(stored, { lastSeenHash: seen.hash, lastSeenSize: seen.size, lastModifiedAt: seen.modifiedAt, lastCheckedAt: this.now(), isMissing: false, updatedAt: this.now() });
+    return true;
+  }
+
+  private linkedRepositories(projectId: Id): Repository[] {
+    this.project(projectId);
+    return this.data().repositories.filter((r) => r.projectId === projectId && r.localPath);
+  }
+
+  async listContextDocuments(projectId: Id) {
+    const repositories = this.linkedRepositories(projectId);
+    const unreadable: Array<{ repositoryId: Id; repositoryName: string; reason: string }> = [];
+    const checkedAt = this.now();
+    // Outlines come from this scan and are only passed through: nothing of a file's text is stored.
+    const outlines = new Map<string, DocumentOutline>();
+    let changed = false;
+    if (this.documents) {
+      const workspaceId = this.registry.activeId;
+      for (const repository of repositories) {
+        let files: DocumentFileInfo[];
+        try {
+          files = await this.documents.scan(workspaceId, repository.id);
+        } catch (error) {
+          unreadable.push({ repositoryId: repository.id, repositoryName: repository.name, reason: error instanceof Error ? error.message : 'It could not be read.' });
+          continue;
+        }
+        const seen = new Map(files.map((f) => [f.path, f]));
+        for (const file of files) if (file.outline) outlines.set(`${repository.id}/${file.path}`, file.outline);
+        const data = this.data();
+        for (const stored of data.contextDocuments.filter((d) => d.repositoryId === repository.id)) {
+          const file = seen.get(stored.relativePath) ?? null;
+          seen.delete(stored.relativePath);
+          if (!file && isAutomaticDocument(stored.relativePath)) {
+            // Shown only because of where it was; gone from there, it is simply not shown.
+            data.contextDocuments = data.contextDocuments.filter((d) => d.id !== stored.id);
+            changed = true;
+          } else if (this.observe(stored, file)) changed = true;
+        }
+        for (const [path, file] of seen) {
+          if (!isAutomaticDocument(path)) continue;
+          this.newDocument(repository, path, file);
+          changed = true;
+        }
+      }
+    }
+    // Saved only when something changed, so that merely looking does not write.
+    if (changed) this.commit();
+    const order = (d: ContextDocument) => (d.kind === 'agents_md' ? 0 : d.path === 'README.md' ? 1 : 2);
+    const documents = this.data()
+      .contextDocuments.filter((d) => d.projectId === projectId)
+      .map((d) => this.documentView(d, this.documents ? checkedAt : d.lastCheckedAt, outlines.get(`${d.repositoryId}/${d.relativePath}`) ?? null))
+      .sort((a, b) => a.repositoryName.localeCompare(b.repositoryName) || order(a) - order(b) || a.path.localeCompare(b.path));
+    return { documents, unreadable };
+  }
+
+  async listDocumentCandidates(projectId: Id) {
+    const files = this.documentFiles();
+    const workspaceId = this.registry.activeId;
+    const candidates: Array<{ repositoryId: Id; repositoryName: string; path: string }> = [];
+    for (const repository of this.linkedRepositories(projectId)) {
+      let found: DocumentFileInfo[];
+      try {
+        found = await files.scan(workspaceId, repository.id);
+      } catch {
+        continue;
+      }
+      const shown = new Set(this.data().contextDocuments.filter((d) => d.repositoryId === repository.id).map((d) => d.relativePath));
+      for (const file of found) {
+        if (!shown.has(file.path) && !isAutomaticDocument(file.path)) candidates.push({ repositoryId: repository.id, repositoryName: repository.name, path: file.path });
+      }
+    }
+    return candidates;
+  }
+
+  async addContextDocument(repositoryId: Id, path: string): Promise<ContextDocument> {
+    const files = this.documentFiles();
+    const repository = this.data().repositories.find((r) => r.id === repositoryId) ?? fail('not_found', 'Repository not found.');
+    const relativePath = checkDocumentPath(path);
+    if (this.data().contextDocuments.some((d) => d.repositoryId === repositoryId && d.relativePath === relativePath)) {
+      fail('conflict', `${relativePath} is already shown.`, 'path');
+    }
+    const file = (await files.read(this.registry.activeId, repositoryId, relativePath)) ?? fail('not_found', `${relativePath} is not in ${repository.name}.`, 'path');
+    const stored = this.newDocument(repository, relativePath, file);
+    this.log({ eventType: 'context.document_added', projectId: repository.projectId, entityKind: 'context_document', entityId: stored.id, description: `Added ${relativePath} from ${repository.name} to the project's context` });
+    this.commit();
+    return this.documentView(stored);
+  }
+
+  async removeContextDocument(id: Id): Promise<void> {
+    const stored = this.storedDocument(id);
+    if (isAutomaticDocument(stored.relativePath)) {
+      fail('invalid_state', `${stored.relativePath} is shown because of where it is in the repository (an instruction file, README.md or docs/), so it cannot be removed here.`);
+    }
+    const data = this.data();
+    const repository = data.repositories.find((r) => r.id === stored.repositoryId);
+    data.contextDocuments = data.contextDocuments.filter((d) => d.id !== id);
+    this.log({ eventType: 'context.document_removed', projectId: stored.projectId, entityKind: 'context_document', entityId: id, description: `Stopped showing ${stored.relativePath} from ${repository?.name ?? 'a repository'}. The file was not touched.` });
+    this.commit();
+  }
+
+  async readContextDocument(id: Id): Promise<ContextDocumentContent> {
+    const files = this.documentFiles();
+    const stored = this.storedDocument(id);
+    const file = await files.read(this.registry.activeId, stored.repositoryId, stored.relativePath);
+    if (this.observe(stored, file)) this.commit();
+    if (!file) fail('not_found', `${stored.relativePath} is not in the repository any more.`);
+    return { document: this.documentView(stored), content: file!.content, hash: file!.hash, lineEndings: file!.lineEndings };
+  }
+
+  async saveContextDocument(id: Id, content: string, expectedHash: string): Promise<ContextDocumentContent> {
+    const files = this.documentFiles();
+    const stored = this.storedDocument(id);
+    if (expectedHash.length === 0) fail('invalid_input', 'Open the file before saving it.');
+    // The server refuses the write if the file is no longer what this edit started from.
+    const saved = await files.write(this.registry.activeId, stored.repositoryId, stored.relativePath, content, expectedHash);
+    Object.assign(stored, { lastSeenHash: saved.hash, lastSeenSize: saved.size, lastModifiedAt: saved.modifiedAt, lastCheckedAt: this.now(), isMissing: false, updatedAt: this.now() });
+    const repository = this.data().repositories.find((r) => r.id === stored.repositoryId);
+    this.log({ eventType: 'context.document_saved', projectId: stored.projectId, entityKind: 'context_document', entityId: id, description: `Edited ${stored.relativePath} in ${repository?.name ?? 'a repository'} and saved it to disk` });
+    this.commit();
+    return { document: this.documentView(stored), content, hash: saved.hash, lineEndings: saved.lineEndings };
+  }
+
   private proposalView(proposal: StoredProposal): ContextProposal {
     let currentContent = proposal.baseContent;
     if (proposal.target.kind === 'record') {
@@ -1326,6 +1590,39 @@ export class MemoryClient implements HoustonClient {
       this.log({ eventType: 'agent.credential_revoked', projectId: null, entityKind: 'agent_credential', entityId: id, description: `Revoked agent credential "${credential.label}"` });
       this.commit();
     }
+  }
+
+  // ---- Search -------------------------------------------------------------
+
+  async search(text: string, limit = 20): Promise<SearchResult[]> {
+    const data = this.data();
+    const names = new Map(data.projects.map((p) => [p.id, p.name]));
+    const found: Array<SearchResult & { score: number }> = [];
+    const consider = (base: Omit<SearchResult, 'excerpt' | 'projectName'>, item: Searchable) => {
+      const score = matchScore(text, item);
+      if (score === null) return;
+      found.push({ ...base, projectName: base.projectId ? (names.get(base.projectId) ?? null) : null, excerpt: excerpt(text, item), score });
+    };
+
+    for (const p of data.projects) {
+      consider({ kind: 'project', id: p.id, projectId: p.id, displayId: p.key, title: p.name }, { title: p.name, displayId: p.key, other: [p.description, p.businessPurpose] });
+    }
+    for (const stored of data.tasks) {
+      const task = this.toTask(stored);
+      consider({ kind: 'task', id: task.id, projectId: task.projectId, displayId: task.displayId, title: task.title }, { title: task.title, displayId: task.displayId, other: [task.description, task.acceptanceCriteria] });
+    }
+    for (const comm of data.communications) {
+      consider({ kind: 'communication', id: comm.id, projectId: comm.projectId, displayId: null, title: comm.subject }, { title: comm.subject, other: [comm.body, comm.counterpart] });
+    }
+    for (const record of data.contextRecords) {
+      consider({ kind: 'context', id: record.id, projectId: record.projectId, displayId: null, title: record.title }, { title: record.title, other: [record.body] });
+    }
+
+    const order: Record<SearchKind, number> = { project: 0, task: 1, context: 2, communication: 3 };
+    return found
+      .sort((a, b) => b.score - a.score || order[a.kind] - order[b.kind] || a.title.localeCompare(b.title))
+      .slice(0, Math.max(0, limit))
+      .map(({ score: _score, ...result }) => result);
   }
 
   // ---- Overview -----------------------------------------------------------

@@ -6,8 +6,10 @@ import { PRIORITIES, TASK_STATUSES, type TaskDetail } from '../../domain/types';
 import { Dialog, ErrorNote, Field, Loading, TaskBadges, assigneeLabel, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL, SOURCE_LABEL, TASK_STATUS_LABEL, formatDateTime, timeAgo } from '../../ui/format';
 import { Select } from '../../ui/Select';
-import { COMMIT_ICON, MILESTONE_ICON, NONE_ICON, PRIORITY_ICON, PULL_REQUEST_ICON, REPOSITORY_ICON, TASK_STATUS_ICON, enumOptions } from '../../ui/icons';
+import { COMMIT_ICON, DELETE_ICON, MILESTONE_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, NONE_ICON, PRIORITY_ICON, PULL_REQUEST_ICON, REPOSITORY_ICON, TASK_STATUS_ICON, enumOptions } from '../../ui/icons';
 import { DatePicker } from '../../ui/DatePicker';
+import { Ticker } from '../../ui/Ticker';
+import { LinkedText } from '../../ui/LinkedText';
 
 export function TaskDialog({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const task = useLoad(['task', taskId], (c) => c.getTask(taskId));
@@ -57,11 +59,11 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
           <>
             <div>
               <div className="subhead">Description</div>
-              {task.description ? <p className="prose">{task.description}</p> : <p className="faint">None written.</p>}
+              {task.description ? <p className="prose"><LinkedText text={task.description} /></p> : <p className="faint">None written.</p>}
             </div>
             <div>
               <div className="subhead">Acceptance criteria</div>
-              {task.acceptanceCriteria ? <p className="prose">{task.acceptanceCriteria}</p> : <p className="faint">None written.</p>}
+              {task.acceptanceCriteria ? <p className="prose"><LinkedText text={task.acceptanceCriteria} /></p> : <p className="faint">None written.</p>}
             </div>
             <div>
               <button className="button button-small" type="button" onClick={() => setEditing(true)}>
@@ -78,6 +80,8 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
       </div>
 
       <div className="detail-side">
+        <DeleteTask task={task} act={act} onDeleted={onClose} />
+
         <Field label="Column">
           <Select
             value={task.status}
@@ -85,6 +89,7 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
             onChange={(status) => void act.run((c) => c.moveTask(task.id, { status }))}
           />
         </Field>
+        <PlaceInColumn task={task} act={act} />
         <Field label="Priority">
           <Select
             value={task.priority}
@@ -141,8 +146,6 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
             </>
           ) : null}
         </dl>
-
-        <DeleteTask task={task} act={act} onDeleted={onClose} />
       </div>
     </div>
   );
@@ -155,7 +158,7 @@ function ReviewPanel({ task, act }: { task: TaskDetail; act: Act }) {
       return (
         <div className="panel panel-review">
           <div className="panel-title">You asked for changes</div>
-          <p className="prose">{task.reviewNote}</p>
+          <p className="prose"><LinkedText text={task.reviewNote} /></p>
         </div>
       );
     }
@@ -164,7 +167,7 @@ function ReviewPanel({ task, act }: { task: TaskDetail; act: Act }) {
   return (
     <div className="panel panel-review">
       <div className="panel-title">Waiting for your review</div>
-      <p className="prose">{task.reviewSummary || 'No summary was given.'}</p>
+      <p className="prose">{task.reviewSummary ? <LinkedText text={task.reviewSummary} /> : 'No summary was given.'}</p>
       <Field label="Note" hint="Required when asking for changes." error={fieldError(act.error, 'note')}>
         <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
@@ -188,7 +191,7 @@ function BlockedPanel({ task, act }: { task: TaskDetail; act: Act }) {
     return (
       <div className="panel panel-blocked">
         <div className="panel-title">Blocked</div>
-        <p className="prose">{task.blockedReason}</p>
+        <p className="prose"><LinkedText text={task.blockedReason ?? ''} /></p>
         <div>
           <button className="button button-small" type="button" onClick={() => void act.run((c) => c.setTaskBlocked(task.id, null))}>
             Clear blocker
@@ -272,7 +275,13 @@ function Checklist({ task, act }: { task: TaskDetail; act: Act }) {
   return (
     <div>
       <div className="subhead">
-        Checklist{task.checklist.length > 0 ? ` · ${done} of ${task.checklist.length}` : ''}
+        Checklist
+        {task.checklist.length > 0 ? (
+          <>
+            {' · '}
+            <Ticker value={done} /> of <Ticker value={task.checklist.length} />
+          </>
+        ) : null}
       </div>
       <ul className="plain-list">
         {task.checklist.map((item) => (
@@ -411,7 +420,7 @@ function Comments({ task, act }: { task: TaskDetail; act: Act }) {
             {COMMENT_KIND_LABEL[comment.kind] ? <span className="badge badge-plain">{COMMENT_KIND_LABEL[comment.kind]}</span> : null}
             <span title={formatDateTime(comment.createdAt)}>{timeAgo(comment.createdAt)}</span>
           </div>
-          <p className="prose">{comment.body}</p>
+          <p className="prose"><LinkedText text={comment.body} /></p>
         </div>
       ))}
       <form
@@ -433,13 +442,50 @@ function Comments({ task, act }: { task: TaskDetail; act: Act }) {
   );
 }
 
+/**
+ * The task's place in its column, with buttons to move it one place up or down: the keyboard
+ * way to do what dragging a card within a column does. Order is kept per project and column.
+ */
+function PlaceInColumn({ task, act }: { task: TaskDetail; act: Act }) {
+  // The same read as the project's board, so both agree on the order.
+  const tasks = useLoad(['tasks', task.projectId], (c) => c.listTasks({ projectId: task.projectId, includeArchivedProjects: true }));
+  const column = (tasks.data ?? []).filter((t) => t.status === task.status);
+  const index = column.findIndex((t) => t.id === task.id);
+  if (index < 0) return null;
+  const others = column.filter((t) => t.id !== task.id);
+
+  /** Puts the task at `to` among the other cards in its column. */
+  function moveTo(to: number) {
+    void act.run((c) => c.moveTask(task.id, { status: task.status, aboveTaskId: others[to - 1]?.id ?? null, belowTaskId: others[to]?.id ?? null }));
+  }
+
+  return (
+    <div>
+      <div className="subhead">
+        Place in column: {index + 1} of {column.length}
+      </div>
+      <div className="inline-form">
+        <button className="button button-small" type="button" disabled={act.busy || index === 0} onClick={() => moveTo(index - 1)}>
+          <MOVE_UP_ICON className="icon-sm" aria-hidden="true" />
+          Move up
+        </button>
+        <button className="button button-small" type="button" disabled={act.busy || index === column.length - 1} onClick={() => moveTo(index + 1)}>
+          <MOVE_DOWN_ICON className="icon-sm" aria-hidden="true" />
+          Move down
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function DeleteTask({ task, act, onDeleted }: { task: TaskDetail; act: Act; onDeleted: () => void }) {
   const [confirming, setConfirming] = useState(false);
   if (!confirming) {
     return (
       <div>
-        <button className="button button-quiet button-small" type="button" onClick={() => setConfirming(true)}>
-          Delete task…
+        <button className="button button-danger button-small" type="button" onClick={() => setConfirming(true)}>
+          <DELETE_ICON className="icon-sm" aria-hidden="true" />
+          Delete task
         </button>
       </div>
     );

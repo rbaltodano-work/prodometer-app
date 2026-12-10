@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { useAct, useLoad, useSampleLoader } from '../../app/client';
+import { useAct, useLoad } from '../../app/client';
 import { navigate } from '../../app/router';
-import { applyTheme, readTheme, saveTheme, type ThemeChoice } from '../../app/theme';
+import { DISPLAY_NAME_MAX, useDisplayName } from '../../app/displayName';
+import { useTheme } from '../../app/theme';
 import type { AgentCredential, Id, Workspace } from '../../domain/types';
 import { ErrorNote, Field, Section, fieldError } from '../../ui/components';
 import { formatDateTime, timeAgo } from '../../ui/format';
 import { Select } from '../../ui/Select';
-import { ACCESS_ICON, THEME_ICON } from '../../ui/icons';
+import { ACCESS_ICON } from '../../ui/icons';
+import { ThemeSwitch } from '../../ui/ThemeSwitch';
+import { ShortcutList } from '../search/Shortcuts';
 
 export function SettingsPage() {
   return (
@@ -18,6 +21,9 @@ export function SettingsPage() {
         <div className="stack" style={{ maxWidth: 820 }}>
           <Workspaces />
           <Appearance />
+          <Section title="Keyboard shortcuts">
+            <ShortcutList />
+          </Section>
           <AgentAccess />
           <About />
         </div>
@@ -28,7 +34,6 @@ export function SettingsPage() {
 
 function Workspaces() {
   const act = useAct();
-  const loadSample = useSampleLoader();
   const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
   const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<Workspace | null>(null);
@@ -110,11 +115,6 @@ function Workspaces() {
         <button className="button" type="submit" disabled={!name.trim() || act.busy}>
           Create workspace
         </button>
-        {loadSample ? (
-          <button className="button" type="button" disabled={act.busy} title="Creates a separate workspace filled with invented data." onClick={() => void act.run(() => loadSample(), () => navigate('/'))}>
-            Open a sample workspace
-          </button>
-        ) : null}
       </form>
       <div style={{ padding: '0 var(--space-2)' }}>
         <ErrorNote error={act.error} />
@@ -124,25 +124,35 @@ function Workspaces() {
 }
 
 function Appearance() {
-  const [theme, setTheme] = useState<ThemeChoice>(readTheme());
+  const [theme, setTheme] = useTheme();
+  const [name, saveName] = useDisplayName();
+  // The field keeps exactly what is typed, spaces included; what is saved is cleaned.
+  const [draft, setDraft] = useState(name);
   return (
     <Section title="Appearance">
-      <Field label="Theme">
-        <Select<ThemeChoice>
-          style={{ maxWidth: 240 }}
-          value={theme}
-          options={[
-            { value: 'system', label: 'Follow the system', icon: THEME_ICON.system },
-            { value: 'light', label: 'Light', icon: THEME_ICON.light },
-            { value: 'dark', label: 'Dark', icon: THEME_ICON.dark },
-          ]}
-          onChange={(choice) => {
-            setTheme(choice);
-            saveTheme(choice);
-            applyTheme(choice);
-          }}
-        />
-      </Field>
+      <div className="form">
+        <Field label="Your name" hint="The Overview greets you by it. Kept in this window only; agents never see it.">
+          <input
+            className="input"
+            value={draft}
+            maxLength={DISPLAY_NAME_MAX}
+            autoComplete="given-name"
+            onChange={(e) => {
+              setDraft(e.target.value);
+              saveName(e.target.value);
+            }}
+          />
+        </Field>
+        {/* Not a Field: a <label> around a group of buttons would press the first one when clicked. */}
+        <div className="field">
+          <span className="field-label" aria-hidden="true">
+            Theme
+          </span>
+          <div>
+            <ThemeSwitch value={theme} onChange={setTheme} />
+          </div>
+        </div>
+      </div>
     </Section>
   );
 }
@@ -177,7 +187,7 @@ function AgentAccess() {
   return (
     <Section
       title="Agent access"
-      note="A credential is what lets an agent connect. Houston keeps only a fingerprint of the token, so it can be shown once and never again. An agent's own description of itself is not trusted; what it may do comes from the credential."
+      note="A credential is what lets an agent connect. Prodometer keeps only a fingerprint of the token, so it can be shown once and never again. An agent's own description of itself is not trusted; what it may do comes from the credential."
     >
       <div className="form">
         {capabilities.data && !capabilities.data.mcp ? (
@@ -286,11 +296,21 @@ function About() {
     </>
   );
   return (
-    <Section title="This build" note="Houston sends nothing anywhere. There is no telemetry, and no network connection is made unless you configure one.">
+    <Section title="This build" note="Prodometer sends nothing anywhere. There is no telemetry, and no network connection is made unless you configure one.">
       <dl className="facts">
         <dt>Running as</dt>
-        <dd>{caps?.backend === 'desktop' ? 'Desktop app' : 'Browser preview: data is kept in this browser’s local storage, on this computer'}</dd>
-        {row('Local Git status', caps?.localGit, 'Needs the desktop app')}
+        <dd>{caps?.backend === 'desktop' ? 'Desktop app' : 'Browser preview'}</dd>
+        <dt>Data</dt>
+        <dd>
+          {caps?.dataLocation ? (
+            <>
+              Saved as files in <span className="mono">{caps.dataLocation}</span>, one per workspace, with the previous version of each kept as a .bak file
+            </>
+          ) : (
+            'Kept in this browser’s local storage only: clearing site data removes it. Run the dev server to save it as files'
+          )}
+        </dd>
+        {row('Local Git status', caps?.localGit, 'Needs the dev server (npm run dev) or the desktop app')}
         {row('GitHub', caps?.github, 'Needs the desktop app')}
         {row('Agent connection (MCP)', caps?.mcp, 'Needs the desktop app')}
         {row('Repository instruction files', caps?.repositoryFiles, 'Needs the desktop app')}

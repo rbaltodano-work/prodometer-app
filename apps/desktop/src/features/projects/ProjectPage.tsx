@@ -6,17 +6,24 @@ import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
 import { PROGRESS_METHODS, type Id, type ProjectDetail } from '../../domain/types';
 import { EmptyPage, ErrorNote, Field, Loading, ProgressBar, ProjectStatusBadge, Section, fieldError } from '../../ui/components';
-import { PRIORITY_LABEL, PROGRESS_METHOD_LABEL, formatDate, plural } from '../../ui/format';
+import { PRIORITY_LABEL, PROGRESS_METHOD_LABEL, formatDate } from '../../ui/format';
 import { ActivityList } from '../activity/ActivityPage';
 import { AgentsPanel } from '../agents/AgentsPanel';
 import { CommunicationList } from '../communications/Communications';
 import { ContextPanel } from '../context/ContextPanel';
 import { Board } from '../tasks/Board';
 import { ValuePanel } from '../value/ValuePanel';
+import { CostComparisonSection } from '../value/CostComparison';
+import { ProjectAbout } from './ProjectAbout';
 import { ProjectDialog } from './ProjectForm';
+import { ProjectUpNext } from './ProjectUpNext';
+import { RecentCommitsSection } from './RecentCommits';
+import { RepositoriesTab } from './RepositoriesTab';
 import { Select } from '../../ui/Select';
-import { PROGRESS_METHOD_ICON, enumOptions } from '../../ui/icons';
+import { BACK_ICON, PROGRESS_METHOD_ICON, enumOptions } from '../../ui/icons';
 import { DatePicker } from '../../ui/DatePicker';
+import { TabIndicator } from '../../ui/TabIndicator';
+import { CountOf, Ticker } from '../../ui/Ticker';
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -55,9 +62,13 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
   return (
     <>
       <header className="page-header">
-        <h1 className="page-title">{detail.project.name}</h1>
+        <a className="back-link" href={href('/projects')}>
+          <BACK_ICON aria-hidden="true" />
+          Projects
+        </a>
+        {/* The Overview names the project in its About block; the other tabs keep it for screen readers. */}
+        {tab === 'overview' ? null : <h1 className="visually-hidden">{detail.project.name}</h1>}
         <ProjectStatusBadge status={detail.project.status} />
-        <span className="page-summary">{detail.project.description}</span>
         <div className="actions">
           <a className="button button-quiet" href={href(`${base}/communications`, { new: 'request' })}>
             Capture request
@@ -75,12 +86,13 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
         {TABS.map((item) => (
           <a key={item.id} className="tab" href={href(item.id === 'overview' ? base : `${base}/${item.id}`)} aria-current={tab === item.id ? 'page' : undefined}>
             {item.label}
-            {counts[item.id] ? <span className={item.id === 'context' ? 'count count-attention' : 'count'}>{counts[item.id]}</span> : null}
+            {counts[item.id] ? <span className={item.id === 'context' ? 'count count-attention' : 'count'}><Ticker value={counts[item.id] ?? 0} /></span> : null}
           </a>
         ))}
+        <TabIndicator active={tab} />
       </nav>
 
-      <div className="page-body">
+      <div className="page-body project-body">
         {tab === 'overview' ? <OverviewTab detail={detail} /> : null}
         {tab === 'tasks' ? <Board projectId={projectId} /> : null}
         {tab === 'context' ? <ContextPanel projectId={projectId} /> : null}
@@ -105,29 +117,30 @@ function OverviewTab({ detail }: { detail: ProjectDetail }) {
   const { project } = detail;
   return (
     <div className="stack">
+      <ProjectAbout project={project}>
+        <dl className="facts">
+          <dt>Key</dt>
+          <dd className="mono">{project.key}</dd>
+          <dt>Priority</dt>
+          <dd>{PRIORITY_LABEL[project.priority]}</dd>
+          <dt>Dates</dt>
+          <dd>
+            {project.startDate ? formatDate(project.startDate) : 'No start date'} to {project.targetDate ? formatDate(project.targetDate) : 'no target date'}
+          </dd>
+          <dt>Tasks</dt>
+          <dd>
+            <Ticker value={detail.openTasks} /> open, <Ticker value={detail.inReview} /> in review, <Ticker value={detail.blocked} /> blocked
+          </dd>
+          <dt>Agents</dt>
+          <dd>{detail.activeAgents === 0 ? 'None reporting' : <><CountOf count={detail.activeAgents} one="session" /> reporting</>}</dd>
+        </dl>
+      </ProjectAbout>
       <div className="columns-2">
-        <Section title="About">
-          <dl className="facts">
-            <dt>Purpose</dt>
-            <dd className="prose">{project.businessPurpose || <span className="faint">Not written</span>}</dd>
-            <dt>Key</dt>
-            <dd className="mono">{project.key}</dd>
-            <dt>Priority</dt>
-            <dd>{PRIORITY_LABEL[project.priority]}</dd>
-            <dt>Dates</dt>
-            <dd>
-              {project.startDate ? formatDate(project.startDate) : 'No start date'} to {project.targetDate ? formatDate(project.targetDate) : 'no target date'}
-            </dd>
-            <dt>Tasks</dt>
-            <dd>
-              {detail.openTasks} open, {detail.inReview} in review, {detail.blocked} blocked
-            </dd>
-            <dt>Agents</dt>
-            <dd>{detail.activeAgents === 0 ? 'None reporting' : `${plural(detail.activeAgents, 'session')} reporting`}</dd>
-          </dl>
-        </Section>
+        <ProjectUpNext projectId={project.id} />
         <ProgressSection detail={detail} />
       </div>
+      <RecentCommitsSection detail={detail} />
+      <CostComparisonSection projectId={project.id} />
       <MilestonesSection detail={detail} />
       <DangerSection detail={detail} />
     </div>
@@ -140,7 +153,7 @@ function ProgressSection({ detail }: { detail: ProjectDetail }) {
   const [percent, setPercent] = useState(project.manualProgressPct?.toString() ?? '');
 
   return (
-    <Section title="Progress" note="A percentage is only shown together with how it was produced. Houston never infers progress from commits or activity.">
+    <Section title="Progress" note="A percentage is only shown together with how it was produced. Prodometer never infers progress from commits or activity.">
       <div className="form">
         <ProgressBar progress={detail.progress} />
         <Field label="How progress is worked out">
@@ -187,7 +200,7 @@ function MilestonesSection({ detail }: { detail: ProjectDetail }) {
   }
 
   return (
-    <Section title={`Milestones (${detail.milestones.length})`}>
+    <Section title={<>Milestones (<Ticker value={detail.milestones.length} />)</>}>
       {detail.milestones.length === 0 ? <p className="faint">None defined.</p> : null}
       <ul className="plain-list">
         {detail.milestones.map((milestone) => (
@@ -251,100 +264,5 @@ function DangerSection({ detail }: { detail: ProjectDetail }) {
         <ErrorNote error={act.error} fields={['confirmName']} />
       </div>
     </Section>
-  );
-}
-
-function RepositoriesTab({ detail }: { detail: ProjectDetail }) {
-  const act = useAct();
-  const capabilities = useLoad(['capabilities'], (c) => c.capabilities());
-  const [name, setName] = useState('');
-  const [role, setRole] = useState('');
-  const [localPath, setLocalPath] = useState('');
-  const [remoteUrl, setRemoteUrl] = useState('');
-
-  function add(event: FormEvent) {
-    event.preventDefault();
-    void act.run((c) => c.addRepository(detail.project.id, { name, role, localPath: localPath || null, remoteUrl: remoteUrl || null }), () => {
-      setName('');
-      setRole('');
-      setLocalPath('');
-      setRemoteUrl('');
-    });
-  }
-
-  return (
-    <div className="stack">
-      {capabilities.data && !capabilities.data.localGit ? (
-        <div className="note">
-          The desktop app reads each repository&rsquo;s branch, recent commits and uncommitted changes, and never writes to it. The browser preview cannot read your disk, so only the details you
-          enter are shown.
-        </div>
-      ) : null}
-
-      <Section title={`Repositories (${detail.repositories.length})`} flush note="A project can have no repository, or several. Houston only ever reads from Git.">
-        {detail.repositories.length === 0 ? <div className="empty">No repository is linked to this project.</div> : null}
-        {detail.repositories.length > 0 ? (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Folder on this computer</th>
-                <th className="optional">Remote</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {detail.repositories.map((repository) => (
-                <tr key={repository.id}>
-                  <td className="row-title">{repository.name}</td>
-                  <td>{repository.role || <span className="faint">—</span>}</td>
-                  <td className="mono">{repository.localPath ?? <span className="faint">Not on this computer</span>}</td>
-                  <td className="mono optional">{repository.remoteUrl ?? <span className="faint">—</span>}</td>
-                  <td className="num">
-                    <button
-                      className="button button-quiet button-small"
-                      type="button"
-                      title="Removes the link from Houston. The repository itself is not touched."
-                      aria-label={`Unlink ${repository.name}`}
-                      onClick={() => void act.run((c) => c.removeRepository(repository.id))}
-                    >
-                      Unlink
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </Section>
-
-      <Section title="Link a repository">
-        <form className="form" onSubmit={add}>
-          <div className="form-row">
-            <Field label="Name" error={fieldError(act.error, 'name')}>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
-            </Field>
-            <Field label="Role" hint="Such as Frontend or Data import.">
-              <input className="input" value={role} onChange={(e) => setRole(e.target.value)} />
-            </Field>
-          </div>
-          <div className="form-row">
-            <Field label="Folder on this computer" error={fieldError(act.error, 'localPath')}>
-              <input className="input mono" value={localPath} onChange={(e) => setLocalPath(e.target.value)} />
-            </Field>
-            <Field label="Remote address" hint="Give a folder, a remote address, or both." error={fieldError(act.error, 'remoteUrl')}>
-              <input className="input mono" value={remoteUrl} onChange={(e) => setRemoteUrl(e.target.value)} />
-            </Field>
-          </div>
-          <ErrorNote error={act.error} fields={['name', 'localPath', 'remoteUrl']} />
-          <div>
-            <button className="button" type="submit" disabled={act.busy}>
-              Link repository
-            </button>
-          </div>
-        </form>
-      </Section>
-    </div>
   );
 }

@@ -1,4 +1,4 @@
-# Project Houston — Pre-Implementation Proposal
+# Project Prodometer — Pre-Implementation Proposal
 
 Status: **awaiting review** · Prepared 2026-12-09 · No implementation code has been written.
 
@@ -62,15 +62,15 @@ Rejected on purpose:
 ┌────────────────────────┐        ┌──────────────────────────────┐
 │ React UI (webview)     │        │ External agents              │
 │  components            │        │  Claude Code, Cursor, Codex… │
-│  └ HoustonClient (TS   │        └──────────────┬───────────────┘
+│  └ ProdometerClient (TS   │        └──────────────┬───────────────┘
 │    interface)          │                       │ MCP, Streamable HTTP
 └──────────┬─────────────┘                       │ 127.0.0.1 + bearer token
            │ Tauri IPC (thin adapter)            │
 ┌──────────▼───────────────────────────────────  ▼──────────────┐
-│ houston-app (Tauri process — the only writer of app state)    │
+│ prodometer-app (Tauri process — the only writer of app state)    │
 │   commands adapter            MCP adapter (rmcp)              │
 │          └──────────┬─────────────────┘                       │
-│   houston-core:  services(Actor, input) → domain rules        │
+│   prodometer-core:  services(Actor, input) → domain rules        │
 │                  persistence (SQLite)  ·  git  ·  github      │
 │                  context files  ·  credentials                │
 └───────────────────────────────────────────────────────────────┘
@@ -82,7 +82,7 @@ state-machine rules and activity logging live in the service. The Tauri commands
 tools are both thin adapters over the same functions, so an agent cannot reach a code path the
 UI rules do not also govern.
 
-**Frontend independence.** Components depend on a `HoustonClient` TypeScript interface.
+**Frontend independence.** Components depend on a `ProdometerClient` TypeScript interface.
 `TauriClient` implements it today; an `HttpClient` can implement it later for a hosted or
 browser build without touching components.
 
@@ -90,8 +90,8 @@ browser build without touching components.
 
 ```
 crates/
-  houston-core/        domain, services, persistence, migrations, git, github, context
-  houston-mcp/         MCP tool definitions and schemas over houston-core
+  prodometer-core/        domain, services, persistence, migrations, git, github, context
+  prodometer-mcp/         MCP tool definitions and schemas over prodometer-core
 apps/
   desktop/
     src-tauri/         Tauri shell: commands adapter, MCP HTTP host, tray, capabilities
@@ -99,7 +99,7 @@ apps/
       app/             shell, routing, sidebar
       features/        overview, projects, tasks, activity, inbox, settings, context, agents
       ui/              design-system components
-      services/        HoustonClient interface + TauriClient
+      services/        ProdometerClient interface + TauriClient
       styles/          tokens (light and dark)
 docs/                  architecture, security model, MCP guide, agent onboarding, ADRs
 ```
@@ -113,16 +113,16 @@ state, live UI updates come for free, and authorization is enforced in one place
 What the current spec (2026-07-28) changes, and how the design absorbs it:
 
 - Protocol-level sessions and the `initialize` handshake are gone; each request stands alone.
-  So Houston cannot tie an agent to a connection. Instead `register_agent_session` returns a
-  session handle that the agent passes back on later calls. Houston checks on every call that
+  So Prodometer cannot tie an agent to a connection. Instead `register_agent_session` returns a
+  session handle that the agent passes back on later calls. Prodometer checks on every call that
   the handle belongs to the credential presenting it.
 - Servers must validate the `Origin` header and should bind to localhost and authenticate.
-  Houston does all three.
-- OAuth is optional. Houston uses a static bearer token per agent credential. The spec does not
+  Prodometer does all three.
+- OAuth is optional. Prodometer uses a static bearer token per agent credential. The spec does not
   address static tokens either way; this is a common pattern for local servers.
 
 **Agent credentials.** You create a credential in Settings, give it a label, and pick the
-projects it may access and whether it is read-only. Houston shows the token once and stores
+projects it may access and whether it is read-only. Prodometer shows the token once and stores
 only a hash in that workspace's database. The token encodes which workspace it belongs to, so
 one endpoint serves every workspace without cross-access. A tool argument claiming an identity
 or role is never trusted.
@@ -131,13 +131,13 @@ or role is never trusted.
 the token never lands in a repository:
 
 ```json
-{ "mcpServers": { "houston": { "type": "http", "url": "http://127.0.0.1:<port>/mcp",
-    "headers": { "Authorization": "Bearer ${HOUSTON_TOKEN}" } } } }
+{ "mcpServers": { "prodometer": { "type": "http", "url": "http://127.0.0.1:<port>/mcp",
+    "headers": { "Authorization": "Bearer ${PRODOMETER_TOKEN}" } } } }
 ```
 
 **Consequences to accept:**
 
-- Agents can reach Houston only while the app is running. Closing the window will keep it
+- Agents can reach Prodometer only while the app is running. Closing the window will keep it
   running in the system tray (a setting), so this rarely bites.
 - A stdio bridge for clients without HTTP support is not in the first cut. It would be a small
   proxy to the same endpoint and can be added when a client needs it.
@@ -180,7 +180,7 @@ enforced, a `version` column for optimistic concurrency where two writers can co
 | `work_scope` | session, path pattern; used for advisory overlap warnings |
 | `context_record` | project, category (`persistent`, `working`, `historical`), title, body, version; historical rows are append-only |
 | `context_document` | repository, relative path, last seen content hash; the file on disk stays authoritative |
-| `context_revision` | snapshot + hash + source (Houston edit, external change, approved proposal) for records and documents |
+| `context_revision` | snapshot + hash + source (Prodometer edit, external change, approved proposal) for records and documents |
 | `context_proposal` | target, proposed content, base hash, status, decided_by, decided_at |
 | `activity_event` | timestamp, type, source, actor kind and id, project, entity, description, metadata JSON, unique dedupe key for integration events |
 | `notification` | kind, entity reference, read / resolved / dismissed state |
@@ -191,27 +191,27 @@ enforced, a `version` column for optimistic concurrency where two writers can co
 
 Agent state shown in the UI is derived, not trusted: a session with no report for a
 configurable period is displayed as **stale**, with "last reported N minutes ago". Stale
-sessions holding a claim raise an Inbox item with a one-click release. Houston does not
+sessions holding a claim raise an Inbox item with a one-click release. Prodometer does not
 release claims silently.
 
 ## 6. Security boundaries
 
-What Houston enforces:
+What Prodometer enforces:
 
 - Workspace and project scoping for every agent call, server-side.
-- Human-only approval for Done and for persistent-context changes made through Houston.
+- Human-only approval for Done and for persistent-context changes made through Prodometer.
 - File access confined to associated repository roots, with canonicalized paths and symlink
   escape checks; writes are atomic and guarded by a content-hash comparison.
 - Tokens and GitHub credentials in the OS credential store; agent tokens stored as hashes.
 - MCP bound to 127.0.0.1 with Origin validation and bearer authentication.
-- The webview gets no filesystem or shell plugin, only Houston's own commands, under a strict
+- The webview gets no filesystem or shell plugin, only Prodometer's own commands, under a strict
   content security policy. No telemetry. No network calls except GitHub when configured.
 - Git runs read-only commands with optional locks disabled and never fetches on its own.
 
-What Houston cannot enforce, and the docs will say so plainly:
+What Prodometer cannot enforce, and the docs will say so plainly:
 
 - A coding agent running as you can read the database file, edit AGENTS.md directly, or read
-  the OS credential store. Houston detects and reports outside edits to associated files; it
+  the OS credential store. Prodometer detects and reports outside edits to associated files; it
   cannot prevent them.
 - A bearer token in an environment variable is readable by other processes running as you.
 - The database is not encrypted at rest; it relies on disk encryption (BitLocker, FileVault).
@@ -225,11 +225,11 @@ What Houston cannot enforce, and the docs will say so plainly:
    come from commit statuses and Actions workflow runs, so third-party check runs may be
    missing. "Notifications" will be derived from pull-request data rather than GitHub's inbox.
 4. **Organization policy.** Your company's GitHub organization may require approval for
-   personal access tokens. That is outside Houston's control.
+   personal access tokens. That is outside Prodometer's control.
 5. **Unsigned builds.** Windows SmartScreen and macOS Gatekeeper will warn on unsigned
    installers. Code signing is out of scope for the MVP.
 6. **MCP is moving.** The spec changed materially in July 2026. Relying on the official SDK
-   keeps Houston compatible with both old and new clients.
+   keeps Prodometer compatible with both old and new clients.
 7. **Size.** This is a large build. Each phase ends in a working, tested application rather
    than everything landing at once.
 

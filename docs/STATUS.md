@@ -1,14 +1,18 @@
 # Implementation status
 
-Last updated 2026-12-09 (Rust persistence and services added).
+Last updated 2026-12-10 (the browser preview saves its data as files; sample-data buttons removed; search, keyboard shortcuts and a customisable Overview; layout motion; theme switch in Settings, Settings link at the foot of the sidebar; a project's cost against its alternative on its Overview tab; repository documents shown and edited on disk from the Context tab, and shown as a web of their links; web addresses in a task's text are links; a project's three newest commits on its Overview tab; confetti for a card dragged into Done; Move menu removed from cards, reordering and a clearer Delete in the task popup).
 
 ## Summary
 
-Houston is not yet a desktop application. What runs today is the **user interface in a web
-browser, against a stand-in backend written in TypeScript** that keeps its data in that
-browser's local storage. Every screen of the foundation, context, agent, communications and
-business-value areas exists and works against the stand-in. Nothing in it reads Git, GitHub
-or a repository file, and no agent can connect to it.
+Prodometer is not yet a desktop application. What runs today is the **user interface in a web
+browser, against a stand-in backend written in TypeScript**. While the dev server runs, its
+data is saved as files in `%LOCALAPPDATA%\Prodometer\preview` (one per workspace), so it
+survives restarts and cleared browser data; it can be used day to day for projects, tasks and
+context. Every screen of the foundation, context, agent, communications and
+business-value areas exists and works against the stand-in. While the dev server runs, it
+reads linked repositories with Git (read-only, see What exists), and shows and edits the
+Markdown files in them (AGENTS.md, CLAUDE.md, README.md, docs/) on the Context tab, writing
+the file on disk. Nothing in it reads GitHub, and no agent can connect to it.
 
 The real backend has begun. The Rust core now has its persistence layer and the services
 for workspaces, projects, repositories, milestones, tasks and the activity history, all
@@ -19,7 +23,7 @@ On Windows the Rust code still cannot be linked until the Microsoft C++ Build To
 installed, which needs an administrator. `tools/setup/setup-windows.cmd` checks what is
 missing and installs it in one double-click. On macOS nothing extra is needed.
 
-The interface depends only on the `HoustonClient` interface
+The interface depends only on the `ProdometerClient` interface
 (`apps/desktop/src/services/client.ts`). When the Rust core exists, a second implementation
 of that interface replaces the stand-in and the screens do not change.
 
@@ -31,13 +35,24 @@ of that interface replaces the stand-in and the screens do not change.
 | Registry database schema (`migrations/registry/0001_initial.sql`) | Written | **Verified** by the same suite. |
 | Atomic task claim (`src/persistence/sql/task_claim.sql`) | Written | **Verified**, including eight processes racing for one task: exactly one wins. |
 | Domain rules (`src/domain/`), including input validation, project rules and who may create or edit a task | Written | **Verified on macOS** (2026-12-09). 69 unit tests pass. |
-| Persistence (`src/persistence/`): opening a file with foreign keys and WAL, numbered migrations in one transaction each, a copy written beside the file before an existing database is migrated, refusal of a file from a newer Houston | Written | **Verified on macOS.** 4 tests, including a failed migration rolling back cleanly. |
+| Persistence (`src/persistence/`): opening a file with foreign keys and WAL, numbered migrations in one transaction each, a copy written beside the file before an existing database is migrated, refusal of a file from a newer Prodometer | Written | **Verified on macOS.** 4 tests, including a failed migration rolling back cleanly. |
 | Services (`src/service/`): workspace registry (one file per workspace), projects, repositories, milestones, tasks (board order, blocked flag, claim, release, take-over, submit for review, review decision, checklist, comments, dependencies with cycle refusal, commit and pull-request links), activity history with paging | Written | **Verified on macOS.** 31 tests against real SQLite, covering the same cases as the stand-in's tests, plus eight threads racing to claim one task through separate connections to one file: exactly one wins. Agent operations check that the session belongs to the credential and has not ended. |
 | Design tokens and base styles (`apps/desktop/src/styles/`), static preview (`design/preview.html`) | Written | See the note under Known limitations. |
 | Service interface (`apps/desktop/src/services/client.ts`) and shared types (`src/domain/types.ts`) | Written by hand | Type-checked. To be generated from the Rust types later. |
-| Stand-in backend (`src/services/memory/`): rules ported from `houston-core`, storage in local storage, one key per workspace, agent actions simulated through `dev` helpers | Written | **Verified.** 72 Vitest tests, including the same cases as the Rust rule tests. It is a stand-in: it proves the rules as designed, not the Rust code. |
+| Stand-in backend (`src/services/memory/`): rules ported from `prodometer-core`, a key-value store with one key per workspace, agent actions simulated through `dev` helpers | Written | **Verified.** 72 Vitest tests, including the same cases as the Rust rule tests. It is a stand-in: it proves the rules as designed, not the Rust code. |
 | User interface (`src/app`, `src/features`, `src/ui`): Overview, Projects, project workspace with eight tabs, Kanban boards, task detail and review, Activity, Inbox, Settings, context approval with a line diff and conflict handling, agent sessions, requests, business value | Written | **Verified against the stand-in.** 20 interface tests drive the real screens (first project, board move and reorder, blocked flag, Overview "Due soonest" cards, review approve and send back, context approval and conflict, stale agent, workspace isolation, every page of the sample). Checked by hand in a browser on 2026-12-09: light and dark, 1280 and 375 pixels wide, no console errors, pointer drag-and-drop between columns, review approval, proposal diff. The Overview's "Due soonest" widget (three board cards, replacing the Priorities list) is covered by tests only, not yet checked by hand in a browser. |
-| Sample workspace (`src/services/memory/sample.ts`) | Written | Invented data only. Loaded into a workspace of its own from the empty state or Settings. |
+| Layout motion (`apps/desktop/src/ui/layoutMotion.ts`): whatever changes the layout (a filter, a dropdown, data arriving, a row added or removed, a note or error appearing), things that moved slide to their new places, containers grow or shrink to their new height, new items fade in and removed ones fade out. It watches the DOM, so no component opts in; the board switches it off while it moves its own cards during a drag | Written | **Partly verified** (2026-12-10). 4 unit tests with a simulated layout. In the browser preview the Tasks filters and search, and dismissing an Inbox item, start the expected animations, with mid-way heights, clipping and slides checked by stepping the animations by hand. Not yet watched running at full speed, because the preview window was hidden; a pointer drag on the board has not been tried with it. |
+| Rolling numbers (`src/ui/Ticker.tsx`, styles at the end of the motion section of `base.css`): when a number on screen changes, only the characters that changed scroll, up when the value rose and down when it fell, units first and higher places a beat later; a bar's fill eases to its new length. Nothing rolls when a screen first opens. Used for the sidebar Inbox count, project tab counts, board column counts and "Showing x of y", the Overview and Projects summaries, project table and card counts, the project Summary task and agent counts, Milestones, Repositories and approval counts in section titles, task checklist "x of y", progress percentages, and the value figures (money, hours, improvements, figure count) and the amounts in the value table rows. Not used for dates and relative times ("4 min ago", "Due in 3d"). The real text stays one text node; the moving characters are drawn from `data-char` on an aria-hidden layer, so copying, screen readers and tests read the value as before. Off under reduced motion | Written | **Verified** (2026-12-10). 4 unit tests (`src/ui/Ticker.test.tsx`); one interface test changed to match "Showing 1 of 2" across elements. In the browser preview, filtering the board rolled the To Do count down 1→0 and back up, the layer lined up with the text to the pixel and removed itself when done, no console errors. Watched with the animation slowed to 4s; not yet looked at at full speed, or on the value figures. |
+| Customisable Overview (`src/app/overviewLayout.ts`, `src/features/overview/OverviewPage.tsx`): Customise turns on buttons on each section to move it earlier or later, make it full or half width, or hide it; hidden sections wait in a tray above the grid with a Show button each; Reset to default. No dragging, so it all works from the keyboard. The layout is a display preference of this window, kept per workspace in local storage (`prodometer.overview.v1.<workspace id>`), not in the workspace data; it holds only section names and sizes. It could move to the workspace database's `setting` table later. Sections added in a later version appear at the end, shown | Written | **Verified** (2026-12-10). 7 unit tests (repairing a stored layout, moving past hidden sections, one layout per workspace) and 2 interface tests. Checked by hand in the browser preview in the dark theme at 1280 wide: hide, move, half width, tray, reset, and that the layout is saved. On narrow windows (720 wide or less) every page header now puts its buttons under the title when they do not fit; the Overview's already overflowed a 375-wide window by about 30px before Customise was added. That was measured at 375 wide in the light theme with a stand-in button, because the workspace on hand was empty; the Customise buttons themselves were not looked at in the light theme or at 375. |
+| Cost against alternative (`src/features/value/CostComparison.tsx`, `compareCosts.ts`): a section on each project's Overview tab, below About and Progress, that sets the project's cost beside what buying instead would cost, as two bars on one scale. The cost bar has two parts, verified and still projected; the alternative is the project's vendor quotes and recurring vendor fees. Above them: the projected saving (or extra cost), the expected cost and the alternative. Covers this year, 3 years or 5 years from 1 January. It only rearranges the `getValueSummary` totals for the project, so it adds no rule and no client method; amounts in different currencies are shown apart, never combined. The difference is labelled as a projection against a quote, never added to verified benefit. Amounts are rounded to whole units. The sample adds costs and a recurring vendor fee to Parcel Atlas and Outage Desk so both cases show | Written, **stand-in only** | **Verified** (2026-12-10). 5 unit tests of the comparison and 1 interface test (amounts, the verified and projected split, changing the period, a project with no alternative). Checked in the browser preview against the sample in a separate data folder: a saving (Parcel Atlas), an extra cost (Outage Desk) and no figures (Meter Ledger), light theme, no console errors. The dark theme and narrow windows were checked only for an earlier version of this chart on the app's Overview page, not in its place on the project tab. **`prodometer-core` has no value services yet**, so the desktop build needs `getValueSummary` before this can show real data. |
+| Recent commits on a project's Overview (`src/features/projects/RecentCommits.tsx`): a section below About and Progress with the three newest commits of each linked repository, drawn with the same history graph and hover card as the Repositories tab (`CommitHistory` with a `limit`; the graph is still laid out from every commit read, so branch lines run off the last row). Each repository's name (when there are several) and branch head its rows; a repository Git could not read shows the same short status as its badge on the Repositories tab. Links to the Repositories tab. Hidden when no repository is linked or the build cannot run Git. Shares the Repositories tab's read, so it adds no rule and no client method | Written, **stand-in only** | **Verified** (2026-12-10). 2 interface tests (three newest rows with the graph, no "Show earlier", a repository that could not be read, the link; hidden with no repository or no Git). Checked in the browser preview against a real linked repository: graph, branch name and hover card on the last row, dark theme, no console errors. Narrow windows and several repositories on one project not checked in the preview. **`prodometer-core` has no command for this yet**: it uses the same repository status read as the Repositories tab |
+| Search (`src/features/search/SearchDialog.tsx`, `ProdometerClient.search`): one panel over the page for projects, tasks, communications and context records. Every word must appear, case ignored; an exact task number or project key comes first, then titles, then matches in the text, with the matching passage shown under the title. Arrow keys choose, Enter opens, Esc closes. A task opens over the current page; context and communications open on their project's tab (a communication with no project, on the Inbox). Opened from the sidebar's Search button, the compact bar, Ctrl+K (⌘K on a Mac) or / | Written, **stand-in only** | **Verified against the stand-in** (2026-12-10). 10 tests of the matching and the stand-in's `search` (`src/services/memory/search.test.ts`) and 3 interface tests. Checked by hand in the browser preview: Ctrl+K, typing, arrow keys and Enter opening the task. **`prodometer-core` has no search yet.** The desktop build needs one (SQLite FTS5, or LIKE over the same columns) that passes the cases in `search.test.ts` before it can supply `search`. |
+| Keyboard shortcuts (`src/app/shortcuts.ts`): Ctrl+K or / search; C new task; R capture a request; P new project; G then O, P, T, A, I or S goes to Overview, Projects, Tasks, Activity, Inbox or Settings; ? lists them. Single keys do nothing while typing in a field, in a menu, or with a dialog open; Ctrl+K also works from a field. The list is in Settings → Keyboard shortcuts and in the ? dialog, both drawn from the same table that handles the keys | Written | **Verified** (2026-12-10). 6 unit tests and 2 interface tests. In the browser preview, G then T and Ctrl+K were pressed for real; ? and / were checked with dispatched key events, because the browser automation sends an empty key for them. |
+| Saving the preview's data as files (`apps/desktop/preview-store.mjs`, a Vite plugin, and `src/services/memory/fileStore.ts`): while the dev server runs it serves the stand-in's store from `%LOCALAPPDATA%\Prodometer\preview` (macOS `~/Library/Application Support/Prodometer/preview`; `PRODOMETER_DATA_DIR` overrides), one JSON file per key: the registry and one per workspace. Each write goes beside the file and is swapped in, keeping the previous version as `.bak`. The page reads everything once at start and writes each change in the background, retrying until it succeeds; a banner says when saving fails, and leaving the page with unsaved changes asks first. Every write names the version it replaces, so a second window that fell behind is refused (409), stops saving and asks to be reloaded instead of overwriting newer data. The server answers only requests addressed to this computer, from its own page, carrying a custom header. On first use, the registry and workspaces in that browser's local storage are moved into the files once. Without the dev server (a static build) the stand-in falls back to local storage, and Settings → This build says which is in use | Written | **Verified** (2026-12-10, Windows). 7 tests of the server handler against a real temporary folder (files, `.bak`, no stray temporary file, refused keys and non-JSON, refused hosts and origins, a stale write refused) and 7 of the page side with a stand-in server (save, retry and recovery, a stale window stops, a workspace kept across a restart, the one-time import). In the browser preview: a project made in the interface reached the file at once and came back after a full reload; Settings shows the folder; no console errors. This is still the stand-in's JSON, not the desktop app's SQLite: moving this data into the desktop app will need an import when that exists. |
+| Reading linked repositories with Git in the browser preview (`apps/desktop/preview-git.mjs`, a Vite plugin; `src/services/memory/gitReader.ts`; `ProdometerClient.repositoryStatus`; `src/features/projects/RepositoriesTab.tsx`): while the dev server runs, each linked folder is read with the `git` program for its branch, upstream with commits not pushed or not pulled (as of the person's last fetch), uncommitted changes (staged, not staged, untracked, conflicted), the 30 latest commits in topological order with their parents, message and changed files and lines (a merge counted against its first parent), the `origin` remote (any user name or password removed) and the default branch. Read when the tab opens, on window focus, every minute and on "Read again"; never stored. Read-only subcommands with an argument array, `GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor` off, Git's safe.directory check left alone. A folder that is missing, not a repository, refused by safe.directory or a link with no folder is shown as such, not refused: linking still accepts any path, as `prodometer-core` does. Same host, origin and header checks as the file store. Without the dev server, the tab says Git cannot be read. The commits are drawn as a history graph (`src/ui/commitGraph.ts` lays out the lanes, `src/features/projects/CommitHistory.tsx` draws them): the newest commit's line in blue with a ring at the top, each merged branch in a colour of its own (`--graph-0` to `--graph-5`, no violet, each 3:1 or better against the card in both themes), commits that arrived through a merge in lighter text, twelve shown and the rest behind a button. Pointing at a commit's part of the graph (not its words), or focusing its row, shows a card with the author's initials, name, time, the whole message and files changed with lines added and removed; the card settles in, slides to the next commit as the pointer moves, and settles out; the area that opens it runs a little past the graph, the card waits 300ms after the pointer leaves before fading, and coming back while it fades reverses the fade and slides the same card instead of starting it again; Escape closes it at once; on a narrow window it spans the list. While it is open, the branches the commit is on or meets stay at full strength and the others fade to half. When the history appears, the graph draws itself from the oldest row up, each row's lower half, then its dot, then its upper half (`--duration-tree-row`, 55ms a row; nothing moves under reduce motion). The list is marked `data-layout="none"` so layout motion leaves it to its own animation. "Link a repository" sits in a column to the right of the list (`--repos-side-width`), below it on windows narrower than 1100px | Written, **stand-in only** | **Verified** (2026-12-10, Windows, Git 2.56.1). 12 tests against real temporary repositories (`preview-git.test.mjs`: changes, an empty repository, a subfolder, a clone with ahead counts and a remote with a password removed, missing and non-repository folders, nothing written to the repository, request refusals), 6 of the page side and `repositoryStatus` (`gitReader.test.ts`), 4 interface tests (`RepositoriesTab.test.tsx`), 5 tests of the lane layout (`commitGraph.test.ts`), and a merge with its parents, body and line counts read from a real repository. In the browser preview (dark theme, 800 wide, a separate data folder) this repository was linked and showed its real branch, upstream, remote and latest commits matching `git log`; a missing folder showed "Folder not found". The history graph was checked with an invented repository of three merged branches, in the dark and light themes at 1024 wide (lanes, curves, colours, the hover card under the row) and at 375 wide (the card spans the list, nothing overflows). Hovering, fading, sliding, settling out and drawing were checked in the browser preview on 2026-12-10 by freezing the drawing part-way and sampling the card's position as it slid; the pane was hidden, so the motion has not been watched at full speed. Moving the real pointer down four rows, quickly and with pauses, at 1360 wide, slid one card the whole way with no restart; the side-by-side layout was seen in a screenshot. The card's link to the commit online, shown in the design it follows, is left out: it would need the remote's web address. **`prodometer-core` has no Git integration yet**: the desktop build needs one that returns the same `RepositoryStatus` |
+| Repository documents (`apps/desktop/preview-documents.mjs`, a Vite plugin; `src/services/memory/documentFiles.ts`; `src/features/context/RepositoryDocuments.tsx`), 2026-12-10: the Context tab lists the Markdown files of each linked repository and shows each exactly as it is on disk. Shown automatically: AGENTS.md and CLAUDE.md at the root (marked Instructions), README.md, and everything under docs/; any other `.md` can be added by hand ("Show another file") and removed again. Edit → Save to disk writes the file itself. A save names the hash of the version it started from; if the file changed on disk meanwhile (an agent, an editor, another window), nothing is written, and the person sees what saving their text would change in the file as it is now before choosing to save over it. The file's CRLF or LF line endings and a byte-order mark are kept; writes go to a temporary file renamed into place. The dev server finds a repository's folder in the saved workspace data, never in the request; it opens only folders that hold `.git`, only existing `.md` files up to 4 MB, refuses absolute paths, `..` and links that leave the repository, and skips `.git`, `node_modules`, build output, caches and `.claude` when listing. Nothing is copied into Prodometer's data: it keeps only path, hash, size and modification time (the `context_document` table's fields). A change made outside Prodometer is recorded in the activity history the next time the tab is opened. Persistent and working records can now be removed; historical ones still cannot. Each file is shown as a small page on a shelf for its folder (repository root, docs/, …), with its file name and the first two lines of its opening paragraph (`markdown-outline.mjs`; its title shows when you point at the name and in the open file). The links between files are read from each file each time it is listed and never stored: Markdown links resolved from the file's folder, and file names in the text such as `docs/plan.md`. Each page counts the files it links to and is linked from; pointing at a page (or moving to it with Tab) outlines the related pages and fades the rest; an open file lists both sets, opens them, and can show a linked file that is not shown yet. The files can also be shown as a web of their links (now the default; a Web / Pages switch picks), drawn like the agent-folder picker in inVectus: a dotted canvas with the instruction files at the left and the files they link to branching out to the right, one column per link followed, on curved lines (`src/ui/linkTree.ts`; each file hangs from the first file that reaches it, breadth first; a file nothing reaches starts a tree of its own). Each label shows its folder, its name and how many files it links to, and the labels flicker in left to right. Choosing a file (click, or Tab and Enter) lights it and then the files it links to in the other theme's colours, outlines the files that link to it on dashed lines, drops the rest to a quarter and says the counts below; Open or a double-click opens it, Escape clears. The canvas scrolls, can be dragged, and fades out at an edge with more beyond it | Written, **stand-in only** | **Verified** (2026-12-10, Windows). The web: 7 layout tests (`src/ui/linkTree.test.ts`: which file each hangs from, columns and rows, separate trees, the same result every time, curves) and 3 interface tests (choosing, lit and outlined files, Escape, Tab and Enter, Open, double-click, switching views with the arrow keys); checked in the browser preview against Easement Map's files in light and dark, at desktop width and 420 pixels wide. 13 server tests against real temporary folders (listing and skipped folders, CRLF and BOM kept, stale write refused with the file untouched, refused paths, no file created, a folder without `.git` refused, request checks; the test of a link leaving the repository is skipped on Windows without Developer Mode), 13 stand-in tests, 8 interface tests and 7 outline tests (title, opening paragraph, headings, link resolution, front matter and code skipped). In the browser preview: Easement Map and Billing Solution list their real CLAUDE.md, README.md and docs; in a scratch repository (scratch workspace, since archived) an edit was saved and the bytes on disk checked (CRLF kept, no temporary file left), and a save after an outside change was refused, with the comparison shown. Not yet: revision snapshots (the `context_revision` table), approving an agent's proposed change to a file (still refused in the preview), searching documents, and `prodometer-core`'s version of all of this. Pages checked in the browser preview against both repositories in the dark and light themes (2026-12-10); not checked in a narrow window. |
+| Workspace switching (2026-12-10) | Changed | The sidebar no longer has a workspace switcher under the Prodometer name; workspaces are opened, created, renamed and archived in Settings → Workspaces. The workspace test now switches there. Typecheck and interface tests pass; checked in the browser preview. Saving a value unchanged no longer writes, so a window that has fallen behind is not told to reload just for viewing a page. |
+| Sample workspace (`src/services/memory/sample.ts`) | Written | Invented data only. No longer offered in the interface (2026-12-10); the tests still build it to render every page. |
 | Documentation | Written | — |
 
 ## What is not started
@@ -47,10 +62,10 @@ of that interface replaces the stand-in and the screens do not change.
   stand-in)
 - Types shared with the interface: `services/records.rs` mirrors `domain/types.ts` by hand
 - Tauri desktop shell, and the client that connects the interface to the Rust core
-- Local Git and GitHub integrations
-- Reading repository instruction files (AGENTS.md and similar) and writing an approved change to one
+- Local Git and GitHub integrations in `prodometer-core` (Git is read only by the browser preview's dev server; see What exists)
+- Repository documents in `prodometer-core` (reading, editing and change detection exist only in the browser preview's dev server; see What exists), revision snapshots of documents, and applying an agent's approved change to a file
 - MCP server; real agent credentials and sessions (the Settings screen for credentials exists, but a credential made in the browser preview cannot be used by anything)
-- Customisable Overview layout, global search, keyboard shortcuts
+- Search in `prodometer-core` (it exists only in the browser stand-in; see What exists)
 - End-to-end tests of the desktop application
 
 ## Acceptance criteria
@@ -96,12 +111,43 @@ kit must be rebuilt when `package-lock.json` or `Cargo.lock` changes.
   `translate` properties, which need a Chromium 111 or later WebView.
   Dropdowns (2026-12-09) are `src/ui/Select.tsx`, not the native `<select>`: a field
   showing the chosen option and a chevron, and a menu card with a check on the chosen
-  option, following the design-system repository's dropdown pattern in Houston's colours.
+  option, following the design-system repository's dropdown pattern in Prodometer's colours.
   Keyboard: arrows, Home/End, type-ahead, Enter/Space, Esc, Tab. Inside a dialog the menu is
   placed in the dialog so it shows above it. Covered by `src/ui/Select.test.tsx`; checked
   by hand in a browser (dark theme, board toolbar and a dialog). Every option has a Lucide
   icon in the menu blue (`--menu-icon`); the trigger shows the chosen one's. The icons are
-  mapped in one place, `src/ui/icons.ts`. Date fields are `src/ui/DatePicker.tsx`, not
+  mapped in one place, `src/ui/icons.ts`. Projects are the exception: inside the pages
+  (menus and filters) they use the coloured folder from the Project Kepler design file
+  (`src/ui/FolderIcon.tsx`, the solid version, originally node 112:179) with a soft
+  glow under it; the sidebar and compact bar keep the Lucide folder. It is an inline SVG
+  ready for animation and recolouring, though neither is used yet: three named parts
+  (`.folder-back`, `.folder-sheet`, `.folder-front`), each hinged on its bottom edge, and
+  colours from `--folder-color`, `--folder-front-color` and `--folder-sheet-color` (the
+  `color` prop sets `--folder-color`; the glow follows it). Covered by
+  `src/ui/FolderIcon.test.tsx`; recolouring and an opening tilt of the front panel were
+  tried by hand in the browser. Checked in a browser in the dark theme on the Tasks
+  project filter, the Overview and the Projects page (2026-12-10). The Projects page and
+  the Overview's Projects section list projects as cards (`ProjectCards`), each one link
+  to its project, with the folder at 64px (`--icon-size-xl`), the status, progress,
+  counts, next milestone and last activity; checked in a browser in both themes on the
+  Projects page, and in the dark theme on the Overview (2026-12-10). The Overview's
+  former project table was removed. On the Overview the Projects section is just the cards
+  (`.widget-bare`): no box, and its heading is visually hidden (kept for screen readers);
+  while customising, the heading row with the layout buttons, the accent ring and the
+  padding come back (checked in a browser, dark theme). What holds a project up is shown as numbered status
+  circles (`ui/StatusDots.tsx`) pinned to the top-right of the card's folder and at the
+  right of the project's row in the sidebar: orange for overdue open tasks, red for blocked
+  ones, in that order, each tucked 8px under the next. This replaced the "N blocked" badge.
+  `ProjectSummary` gained `overdue` (open tasks due before today) in both the browser
+  stand-in, which uses the local date, and `prodometer-core`, which uses the UTC date, so the
+  two can differ near midnight. Covered by `StatusDots.test.tsx`, `memoryClient.test.ts` and
+  `App.test.tsx`; the Rust test `the_summary_counts_open_tasks_due_before_today` is written
+  but has not run, as the Rust crates cannot be built on this machine without the C++ Build
+  Tools. Checked in a browser in both themes (2026-12-10); the orange-and-red stack was
+  checked with an orange circle added to the page by hand. A project's page has a round
+  back link before its title ("All projects", `BACK_ICON`) to the Projects page; covered by
+  `App.test.tsx`; checked in a browser in the dark theme, by click and by Enter
+  (2026-12-10). Date fields are `src/ui/DatePicker.tsx`, not
   `<input type="date">`: the date in words with a calendar icon, and the design system's
   calendar (month steps, weekdays, six weeks; chosen day filled, today dotted, outside days
   faint, days outside min–max faded; arrows, Page Up/Down, Home/End, Enter, Delete clears,
@@ -109,7 +155,10 @@ kit must be rebuilt when `package-lock.json` or `Cargo.lock` changes.
   while the calendar closes, both over 380ms; under reduced motion it closes at once. It adds a
   Clear button, which the design system does not specify. Covered by
   `src/ui/DatePicker.test.tsx`; checked in a browser in light and dark, in a dialog and a
-  toolbar.
+  toolbar. Pressing the month title (or Ctrl+Up in the grid) swaps the days for a page of
+  twelve years (steps move a page; arrows, Page Up/Down, Enter, Esc); picking a year keeps
+  the month and day, clamped to min–max. Covered by a test; checked once in a browser in the
+  dark theme, in a dialog, with the pointer only (the keyboard path is tested, not seen).
   Inter is bundled (`@fontsource-variable/inter`, SIL Open Font License, imported in
   `main.tsx`; 2026-12-10). The build includes it; it has not been looked at in a browser
   yet. Dialog and menu motion is written for `dialog` and ARIA roles
@@ -117,12 +166,94 @@ kit must be rebuilt when `package-lock.json` or `Cargo.lock` changes.
   The app's sidebar items carry Lucide outline icons (`lucide-react`, ISC), sized and
   stroked from `--icon-size` and `--icon-stroke`; the typecheck and UI tests pass, but the
   icons have not been looked at in a browser yet.
-- **The browser preview is not the product.** Its data lives in one browser's local storage
-  and is lost if that storage is cleared. Its rules are a TypeScript port, so a rule that
-  passes there is not thereby proven in Rust. Agent activity shown in it comes only from the
-  sample workspace.
-- **Keyboard users move cards with each card's Move menu**, not by dragging. Dragging is
-  pointer-only.
+  A project's header holds only a "‹ Projects" link back, its status and the buttons. Its
+  Overview opens with a bare About block (no fill or padding, full width,
+  `features/projects/ProjectAbout.tsx`): the folder icon at 64px, the name at 48px
+  (`--text-project-title`) and the purpose under it. Both are click-to-type fields like the
+  greeting name; Enter or leaving saves, Escape puts the text back, an empty name is not
+  saved. The key, priority, dates and counts sit under the purpose in the same block. Below
+  it, in the first cell beside Progress, is an "Up next" column
+  (`features/projects/ProjectUpNext.tsx`), drawn with the Tasks tab's own column styles and
+  width (`--board-column-width`), holding three of the project's tasks: overdue first (most
+  overdue at the top), then blocked, then the rest of the to-do list by due date, undated
+  last; done tasks and the backlog are left out unless overdue. The one-line description is no
+  longer shown on the page (still in Edit and on the cards). Typecheck, UI tests and a look
+  in the browser were done; Edit-in-place was only exercised in the UI test.
+  The theme (System, Light, Dark) is a segmented switch (`src/ui/ThemeSwitch.tsx`) in
+  Settings → Appearance; a change cross-fades the colours. The Overview opens with a
+  greeting, "Good morning, Ryan" (afternoon from 12:00, evening from 18:00 to 4:59), at
+  the top of the page in place of the title and summary (`features/overview/Greeting.tsx`;
+  the "Overview" heading is kept for screen readers only; the greeting stays on one line
+  and the buttons move below it when they do not fit), at 40px (`--text-display`;
+  24px below 720px wide). The name is a field drawn as plain
+  text (no fill or edge): clicking puts the cursor where you click and you type; Enter or
+  leaving it saves, Escape puts it back. It is also under Settings → Appearance → Your
+  name. Like the theme it is a display preference in local storage (`app/displayName.ts`),
+  never workspace data; it defaults to "Ryan" when never set, and a name cleared to nothing
+  shows the placeholder "your name". Covered by 5 unit and 5 interface tests (2026-12-10);
+  checked in the browser preview in the dark theme: a click mid-name puts the cursor there,
+  typing inserts, Escape restores, Settings shows the same name. The Settings link sits alone at
+  the bottom of the sidebar, apart from the other pages; the compact bar on narrow windows
+  still lists it with the rest. The "Browser preview" banner and the sidebar's agent
+  connection line are gone: Settings → About still says where data is kept and that the
+  agent connection needs the desktop app. `#root` now fills the window, so the sidebar
+  stays put and only the main area scrolls. Covered by `src/ui/ThemeSwitch.test.tsx`;
+  checked in a browser on 2026-12-10 at 1280×760 and 375 wide, light and dark, no console
+  errors.
+  The sidebar's projects now sit under the Projects link instead of under a separate
+  "Projects" heading, joined to its icon by branch lines: a trunk drops from the icon and
+  curves into each project's row (`.nav-sub` in `styles/base.css`, drawn with inset
+  shadows). Pressing Projects with the list folded opens it; with the list open it goes to
+  the Projects page; on the Projects page it folds the list away. Shift-click always goes to
+  the page and leaves the list as it is. The item is selected on the Projects page. The
+  folded state is not remembered across reloads. A plus at the row's right end, shown only
+  on hover or visible keyboard focus (no longer after a click, and no longer always on touch
+  screens), opens New project (`?new=project`).
+  Covered by the "sidebar projects" tests in `src/app/App.test.tsx`; checked in a browser on
+  2026-12-10.
+  Folding is animated (`src/ui/useFold.ts`, which keeps the list in the page until its
+  closing animations finish). Opening and closing each take `--duration-fold` (250ms) in
+  all, however many projects there are. Opening: the rows slide in from the left 30ms apart
+  (`--stagger-fold`), each taking what is left of the 250ms after the stagger, and the branch
+  lines draw down out of the Projects icon with one eased front over the whole 250ms,
+  reaching each row as it lands. The front is the registered property `--front`, animated on
+  the list; each line piece clips itself at it. Closing plays it backwards, the last row
+  first. As closing starts the list leaves the flow where it stands (`.nav-sub-leaving`), so
+  layout motion slides the items below up while its rows leave, the mirror of opening,
+  where they slide down as the rows arrive. Both are 0 with reduced motion. Measured in the
+  browser preview on 2026-12-10: 250ms each way with four projects.
+  Covered by `src/ui/useFold.test.tsx`; in the browser preview on 2026-12-10 (dark, 1024
+  wide) both directions were stepped through frame by frame, and real clicks opened and
+  closed the list. Not watched at full speed (the preview pane was hidden), and not checked
+  in the light theme.
+  A project's page shows the folder icon (32px) before its name in the title. The line
+  under the current project tab is now one element (`src/ui/TabIndicator.tsx`) that slides
+  to the tab chosen over `--duration-normal`, following width changes too; it moves by
+  `transform`, so layout motion leaves it alone. Fixed on the way: the tab row could shrink
+  to nothing on a long page (a scrolling child of the `.main` column), so on the Overview
+  tab it was invisible; it no longer shrinks, and its sideways scroll bar is hidden.
+  Covered by `src/ui/TabIndicator.test.tsx`; checked in the browser preview on 2026-12-10
+  in the dark theme at 1024 wide (slide from Overview to Tasks sampled frame by frame, no
+  console errors). Not checked in the light theme or a narrow window.
+  On the Projects page the project cards rise in one at a time, `--stagger-cards` (90ms)
+  apart, each with the shared `rise` entrance; from the eighth card on they arrive together,
+  and with reduced motion none move. On the Overview they still rise with their section.
+  Checked in the browser preview on 2026-12-10 by reading each card's animation (rise,
+  480ms, delays 0 and 90ms with two projects); not watched at full speed (the pane was hidden).
+- **The browser preview is not the product.** Its data is JSON files written through the dev
+  server (or one browser's local storage without it), not the desktop app's SQLite files.
+  Its rules are a TypeScript port, so a rule that passes there is not thereby proven in
+  Rust. No agent can connect to it, so it shows no agent sessions.
+- **One window at a time is safest.** Two windows on the preview do not overwrite each
+  other, but the one that falls behind stops saving until it is reloaded, and changes made
+  there since are lost on reload.
+- **Keyboard users move cards from the task popup**, not by dragging. Dragging is
+  pointer-only. Cards no longer carry a Move menu (removed 2026-12-10, on the board, the
+  Overview's Due soonest and a project's Up next): the popup's Column field changes the
+  column, and "Move up" / "Move down" beside "Place in column: n of m" reorder it within its
+  project's column (order is kept per project and column, so on the workspace board a move
+  of one place may not pass a card from another project). Confetti from the Done column
+  still fires only for a drag onto the board, not for a change made in the popup.
 - **The app screens were built while the visual style was being revised.** Their component
   styles (`styles/app.css`) use the revised tokens and the inset-shadow edge rule, but the
   entrance animations described above are not applied to them yet.
@@ -141,6 +272,50 @@ kit must be rebuilt when `package-lock.json` or `Cargo.lock` changes.
 - **GitHub is github.com** for the first deployment. GitHub Enterprise Server is untested.
 - **GitHub fine-grained tokens** cannot read check runs or notifications. See
   [adr/0005-github-authentication.md](adr/0005-github-authentication.md).
+- **The app was called Houston until 2026-12-10.** The committed migration
+  `0001_initial.sql` still says Houston in its comments and keeps `'houston_edit'` as a
+  revision source value, because committed migrations are never edited. That value is
+  stored data, not a display name. The browser preview moves storage keys saved under
+  `houston.` to `prodometer.` the first time it opens (`src/app/legacyKeys.ts`).
+- **Web addresses in a task's text are links** (2026-12-10, `src/ui/LinkedText.tsx`). In
+  the task opened from the board, the description, acceptance criteria, blocked reason,
+  review summary and note, and notes and reports show each `http` or `https` address as a
+  link that opens in a new window (`rel="noreferrer noopener"`); no other scheme becomes a
+  link, and trailing punctuation or an unmatched closing bracket is left out of the
+  address. The cards on the board show no written text, so they have no links. Each link
+  is drawn as a capsule with an icon, named from the address alone with nothing fetched
+  (`src/ui/linkKind.ts`, icons in `LINK_KIND_ICON`): Teams, Zoom and Google Meet meetings;
+  GitHub pull requests, issues and commits ("billing #42") and repositories; Google Docs,
+  Sheets and Slides; SharePoint and OneDrive files (Word, Excel, PowerPoint by their `:w:`,
+  `:x:`, `:p:` segment); Figma files; anything else by its site ("example.org"). Hosts must
+  match exactly or as a subdomain, so a look-alike host gets only its site name. The whole
+  address shows on hover (`title`). Covered by `src/ui/LinkedText.test.tsx` and
+  `src/ui/linkKind.test.ts`; checked in the browser preview in the dark and light themes on
+  a task whose description holds a Teams launcher address: it shows as "Teams meeting" with
+  a video icon, and a click is not stopped by the dialog. The link was not followed. **In
+  the Tauri build, a
+  `target="_blank"` link will not open the system browser by itself**: the shell will need
+  an opener that accepts only `http` and `https`.
+- **Confetti when a card is dragged into Done** (2026-12-10, `src/ui/confetti.ts`). Once the
+  move saves, about 90 pieces burst from the card: a per-frame simulation with air drag,
+  gravity, sway and flipping, coloured from the status tokens. The layer covers the window
+  and is clipped around every visible card, so it passes behind the cards and in front of
+  the columns. Nothing happens with reduced motion. Checked in the browser preview by firing
+  it from a card; not covered by a test.
+- **Delete is at the top of the task popup's side column** (2026-12-10): a red "Delete task"
+  button with a trash icon, with the same confirm step as before ("This cannot be undone").
+  Covered in `src/app/App.test.tsx`.
+- **A task card shows its priority as an icon at its top right** (2026-12-10,
+  `src/features/tasks/TaskCard.tsx`), the same icons as the priority fields: low (double
+  chevron down) and medium (equals) in the tertiary text colour, high (double chevron up) in
+  full text colour, urgent (alert circle) in the attention colour. The card no longer shows
+  a High or Urgent badge; the task popup still does. On the Tasks board and a project's Tasks
+  tab the icon is an icon-only dropdown (`Select` gained `iconOnly` and `align="end"`): a
+  click or Enter opens Low, Medium, High and Urgent, and a pick saves through `updateTask`.
+  On the Overview's Due soonest and a project's Up next the icon only shows the priority
+  (named "Urgent priority" and so on, with the same hover text). Covered by
+  `src/features/tasks/TaskCard.test.tsx`; checked in the browser preview by opening and
+  closing the menu on a board card. No priority was changed there.
 
 ## Planned order
 

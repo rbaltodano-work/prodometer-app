@@ -202,7 +202,7 @@ export function reasonTone(reason: AttentionReason): 'review' | 'blocked' | 'att
   }
 }
 
-export const SOURCE_LABEL = { human: 'You', agent: 'Agent', integration: 'Integration', system: 'Houston' } as const;
+export const SOURCE_LABEL = { human: 'You', agent: 'Agent', integration: 'Integration', system: 'Prodometer' } as const;
 
 export function plural(count: number, one: string, many: string = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;

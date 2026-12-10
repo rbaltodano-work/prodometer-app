@@ -1,11 +1,11 @@
 # Security model
 
-Houston may hold information about enterprise systems. This document states what Houston
+Prodometer may hold information about enterprise systems. This document states what Prodometer
 protects, how, and where its protection ends.
 
-## What Houston enforces
+## What Prodometer enforces
 
-These hold for every request that goes through Houston's own interfaces: the desktop
+These hold for every request that goes through Prodometer's own interfaces: the desktop
 application and the MCP endpoint.
 
 | Protection | How |
@@ -16,48 +16,48 @@ application and the MCP endpoint.
 | Human-only completion | Only the human can mark a task Done. Enforced in the domain rules and by a database constraint. |
 | Human-only approval | Agent changes to persistent context and to repository documents are stored as proposals and applied only when the human approves. |
 | No silent overwrite | A proposal carries the hash of its target. If the target changed, approval produces a conflict instead of writing. |
-| Confined file access | Houston reads and writes only files the user has associated, inside repositories the user has added. Paths are canonicalized and checked against the repository root on every access; symbolic links that leave the root are refused. |
+| Confined file access | Prodometer reads and writes only files the user has associated, inside repositories the user has added. Paths are canonicalized and checked against the repository root on every access; symbolic links that leave the root are refused. |
 | Credentials | GitHub tokens are stored in the OS credential store. Agent tokens are shown once and stored only as hashes. No secret is written to the database, a log or a configuration file. |
 | Local MCP only | The endpoint binds to 127.0.0.1, validates the `Origin` header and requires a bearer token. |
 | Narrow MCP surface | No tool runs SQL, runs a shell command, accepts an arbitrary file path or returns a secret. |
-| Restricted webview | The UI can call Houston's own commands only. No filesystem or shell plugin is exposed to it, and a strict content security policy applies. |
-| Read-only Git and GitHub | Houston never stages, commits, fetches, pushes or merges, and requests only read permissions. |
+| Restricted webview | The UI can call Prodometer's own commands only. No filesystem or shell plugin is exposed to it, and a strict content security policy applies. |
+| Read-only Git and GitHub | Prodometer never stages, commits, fetches, pushes or merges, and requests only read permissions. |
 | Audit trail | Every agent mutation is recorded in the activity log with its session. Activity events cannot be edited. |
 | No outbound data | No telemetry. No project content is sent to any model provider. The only network calls are to an integration the user configured. |
 
-## What Houston cannot enforce
+## What Prodometer cannot enforce
 
-**A coding agent normally runs as you, with your operating-system permissions.** Houston's
-rules apply to what goes through Houston. They do not sandbox the agent. Specifically:
+**A coding agent normally runs as you, with your operating-system permissions.** Prodometer's
+rules apply to what goes through Prodometer. They do not sandbox the agent. Specifically:
 
-- An agent with filesystem access can edit `AGENTS.md` or any other file directly. Houston
+- An agent with filesystem access can edit `AGENTS.md` or any other file directly. Prodometer
   will detect the change the next time it checks the file and will record it as an external
   modification, but it cannot prevent it and cannot require approval for it.
-- An agent with filesystem access can read or modify Houston's database files.
+- An agent with filesystem access can read or modify Prodometer's database files.
 - An agent can read other processes' environment variables on some systems, including the
-  variable that holds its own or another agent's Houston token.
+  variable that holds its own or another agent's Prodometer token.
 - On Windows, any process running as you can read your entries in Credential Manager. On
   macOS the Keychain may prompt, depending on how the entry was created.
-- Houston cannot verify that an agent did what it reported. A progress note, a "completed"
+- Prodometer cannot verify that an agent did what it reported. A progress note, a "completed"
   status or a linked commit is a claim. This is why completion needs human review.
 - Scope-overlap warnings compare declared intentions. They do not observe edits and do not
   prevent conflicts.
 
-If you need hard isolation between an agent and Houston's data, run the agent under a
-different OS account or in a container. That is outside Houston.
+If you need hard isolation between an agent and Prodometer's data, run the agent under a
+different OS account or in a container. That is outside Prodometer.
 
 ## Data at rest
 
-Database files are not encrypted by Houston. Protect them with full-disk encryption
+Database files are not encrypted by Prodometer. Protect them with full-disk encryption
 (BitLocker, FileVault). They are stored in the local application data folder, which Windows
-does not roam between machines, and Houston does not sync them anywhere.
+does not roam between machines, and Prodometer does not sync them anywhere.
 
 ## Untrusted content
 
 Text that arrives from outside is data, not instruction: repository files, commit messages,
-pull-request titles, GitHub responses and, later, email. Houston stores and displays it and
-labels where it came from. When Houston passes such text to an agent through MCP it is
-marked with its source so the agent's operator can treat it accordingly. Houston cannot
+pull-request titles, GitHub responses and, later, email. Prodometer stores and displays it and
+labels where it came from. When Prodometer passes such text to an agent through MCP it is
+marked with its source so the agent's operator can treat it accordingly. Prodometer cannot
 stop an agent from acting on instructions embedded in content it reads.
 
 ## Token handling

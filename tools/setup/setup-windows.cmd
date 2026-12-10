@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-rem Sets up this computer to build and run Houston.
+rem Sets up this computer to build and run Prodometer.
 rem
 rem Double-click this file. It checks what is already installed and installs only what is
 rem missing. Everything that needs an administrator happens first, so the administrator
@@ -16,7 +16,7 @@ rem   setup-windows.cmd /check   only report what is present; install nothing
 rem   setup-windows.cmd /dry-run go through every step, printing each command instead of
 rem                              running it
 
-title Houston setup
+title Prodometer setup
 cd /d "%~dp0..\.."
 set "ROOT=%CD%"
 set "LOG=%ROOT%\tools\setup\setup.log"
@@ -30,10 +30,10 @@ set "PAUSE=pause"
 if /i "%~1"=="/dry-run" set "RUN=echo   [dry run]"
 if /i "%~1"=="/dry-run" set "PAUSE=rem"
 
-> "%LOG%" echo Houston setup, %DATE% %TIME%
+> "%LOG%" echo Prodometer setup, %DATE% %TIME%
 
 echo.
-echo  Houston setup
+echo  Prodometer setup
 echo  =============
 echo.
 
@@ -144,9 +144,9 @@ set "HAVE_GIT=missing"
 set "HAVE_RUST=missing"
 set "ADMIN_NEEDED=0"
 if not exist "%VSWHERE%" goto :survey_webview
-"%VSWHERE%" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\houston-vswhere.txt" 2>nul
-findstr /r "." "%TEMP%\houston-vswhere.txt" >nul 2>&1 && set "HAVE_BT=installed"
-del "%TEMP%\houston-vswhere.txt" >nul 2>&1
+"%VSWHERE%" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\prodometer-vswhere.txt" 2>nul
+findstr /r "." "%TEMP%\prodometer-vswhere.txt" >nul 2>&1 && set "HAVE_BT=installed"
+del "%TEMP%\prodometer-vswhere.txt" >nul 2>&1
 :survey_webview
 reg query "HKLM\SOFTWARE\WOW6432Node\%WEBVIEW_KEY%" /v pv >nul 2>&1 && set "HAVE_WV=installed"
 reg query "HKCU\Software\%WEBVIEW_KEY%" /v pv >nul 2>&1 && set "HAVE_WV=installed"

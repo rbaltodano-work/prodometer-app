@@ -42,9 +42,8 @@ describe('first run', () => {
     renderApp(client);
 
     await screen.findByText('This workspace has no projects yet');
-    expect(screen.getByRole('note').textContent).toContain('Browser preview');
 
-    await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'New project' }));
     await user.type(screen.getByLabelText('Name'), 'Parcel Atlas');
     expect((screen.getByLabelText(/^Key/) as HTMLInputElement).value).toBe('PA');
     await user.click(screen.getByRole('button', { name: 'Create project' }));
@@ -58,7 +57,7 @@ describe('first run', () => {
     const { client } = await withProject();
     renderApp(client, '#/projects');
 
-    await user.click(await screen.findByRole('button', { name: 'New project' }));
+    await user.click(await within(screen.getByRole('main')).findByRole('button', { name: 'New project' }));
     await user.type(screen.getByLabelText('Name'), 'Another');
     const key = screen.getByLabelText(/^Key/);
     await user.clear(key);
@@ -70,35 +69,140 @@ describe('first run', () => {
   });
 });
 
+describe('sidebar projects', () => {
+  const projectsList = (sidebar: HTMLElement) => within(sidebar).queryByRole('list', { name: 'Projects' });
+  const goTo = async (hash: string) => {
+    window.location.hash = hash;
+    await waitFor(() => expect(window.location.hash).toBe(hash));
+  };
+
+  it('opens the list first, then goes to the Projects page, and folds it away there', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    renderApp(client, '#/tasks');
+
+    const sidebar = screen.getByRole('navigation', { name: 'Primary' });
+    const projects = within(sidebar).getByRole('button', { name: 'Projects' });
+    await within(sidebar).findByRole('list', { name: 'Projects' });
+
+    // Open: the click goes to the Projects page and leaves the list open.
+    await user.click(projects);
+    await waitFor(() => expect(window.location.hash).toBe('#/projects'));
+    expect(projects.getAttribute('aria-current')).toBe('page');
+    expect(projects.getAttribute('aria-expanded')).toBe('true');
+
+    // On the Projects page, the click folds the list away.
+    await user.click(projects);
+    expect(projects.getAttribute('aria-expanded')).toBe('false');
+    expect(projectsList(sidebar)).toBeNull();
+
+    // Closed: the click opens the list and stays where it is.
+    await goTo('#/tasks');
+    await user.click(projects);
+    expect(projects.getAttribute('aria-expanded')).toBe('true');
+    expect(projectsList(sidebar)).toBeTruthy();
+    expect(window.location.hash).toBe('#/tasks');
+  });
+
+  it('goes to the Projects page on Shift-click, open or closed, without folding', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    renderApp(client, '#/projects');
+
+    const sidebar = screen.getByRole('navigation', { name: 'Primary' });
+    const projects = within(sidebar).getByRole('button', { name: 'Projects' });
+    await within(sidebar).findByRole('list', { name: 'Projects' });
+    await user.click(projects);
+    expect(projects.getAttribute('aria-expanded')).toBe('false');
+
+    await goTo('#/tasks');
+    await user.keyboard('{Shift>}');
+    await user.click(projects);
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(window.location.hash).toBe('#/projects'));
+    expect(projects.getAttribute('aria-expanded')).toBe('false');
+
+    await user.click(projects);
+    expect(projects.getAttribute('aria-expanded')).toBe('true');
+    await goTo('#/tasks');
+    await user.keyboard('{Shift>}');
+    await user.click(projects);
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(window.location.hash).toBe('#/projects'));
+    expect(projects.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('starts a new project from the plus', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    renderApp(client);
+
+    const sidebar = screen.getByRole('navigation', { name: 'Primary' });
+    await user.click(within(sidebar).getByRole('button', { name: 'New project' }));
+    expect(await screen.findByRole('dialog', { name: 'New project' })).toBeTruthy();
+  });
+});
+
 describe('board', () => {
-  it('moves a card with the Move menu, without dragging', async () => {
+  it('has no Move menu on its cards', async () => {
+    const { client, project } = await withProject();
+    await client.createTask({ projectId: project.id, title: 'Boundary snapping' });
+    renderApp(client, '#/tasks');
+
+    await screen.findByText('Boundary snapping');
+    expect(screen.queryByLabelText('Move ATLAS-1')).toBeNull();
+  });
+
+  it("moves a card to another column from its popup, without dragging", async () => {
     const user = userEvent.setup();
     const { client, project } = await withProject();
     const task = await client.createTask({ projectId: project.id, title: 'Boundary snapping' });
     renderApp(client, '#/tasks');
 
-    await user.click(await screen.findByLabelText('Move ATLAS-1'));
-    await user.click(screen.getByRole('option', { name: 'To In Progress' }));
+    await user.click(await screen.findByRole('button', { name: 'Boundary snapping' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('combobox', { name: 'Column' }));
+    await user.click(screen.getByRole('option', { name: 'In Progress' }));
 
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'In Progress, 1 task' })).getByText('Boundary snapping')).toBeTruthy());
-    expect(screen.getByRole('region', { name: 'Backlog, 0 tasks' })).toBeTruthy();
-    expect((await client.getTask(task.id)).status).toBe('in_progress');
+    await waitFor(async () => expect((await client.getTask(task.id)).status).toBe('in_progress'));
   });
 
-  it('reorders within a column and filters by text', async () => {
+  it('reorders within a column from the popup and filters by text', async () => {
     const user = userEvent.setup();
     const { client, project } = await withProject();
     await client.createTask({ projectId: project.id, title: 'First' });
     await client.createTask({ projectId: project.id, title: 'Second' });
     renderApp(client, `#/projects/${project.id}/tasks`);
 
-    await user.click(await screen.findByLabelText('Move ATLAS-2'));
-    await user.click(screen.getByRole('option', { name: 'Up one' }));
+    await user.click(await screen.findByRole('button', { name: 'Second' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Place in column: 2 of 2');
+    expect((within(dialog).getByRole('button', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Move up' }));
     await waitFor(async () => expect((await client.listTasks()).map((t) => t.title)).toEqual(['Second', 'First']));
+    await within(dialog).findByText('Place in column: 1 of 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
 
     await user.type(screen.getByLabelText('Find a task'), 'first');
     await waitFor(() => expect(screen.queryByText('Second')).toBeNull());
-    expect(screen.getByText('Showing 1 of 2')).toBeTruthy();
+    // Each number is its own element (it rolls when it changes), so match the whole line.
+    expect(screen.getByText((_, element) => element?.classList.contains('faint') === true && element.textContent === 'Showing 1 of 2')).toBeTruthy();
+  });
+
+  it('deletes a task from its popup after confirming', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    await client.createTask({ projectId: project.id, title: 'Boundary snapping' });
+    renderApp(client, '#/tasks');
+
+    await user.click(await screen.findByRole('button', { name: 'Boundary snapping' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'Delete task' }));
+    expect(within(dialog).getByText(/This cannot be undone/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(async () => expect(await client.listTasks()).toEqual([]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('keeps a blocked task in its column and marks it', async () => {
@@ -113,7 +217,7 @@ describe('board', () => {
 });
 
 describe('overview', () => {
-  it('shows the three open tasks due soonest as board cards that open and move', async () => {
+  it('shows the three open tasks due soonest as board cards that open', async () => {
     const user = userEvent.setup();
     const { client, project } = await withProject();
     await client.createTask({ projectId: project.id, title: 'No date' });
@@ -126,13 +230,42 @@ describe('overview', () => {
     const widget = await screen.findByRole('region', { name: 'Due soonest' });
     await waitFor(() => expect(within(widget).getAllByRole('button', { name: /^Due/ }).map((b) => b.textContent)).toEqual(['Due first', 'Due second', 'Due third']));
 
-    await user.click(within(widget).getByLabelText('Move ATLAS-4'));
-    expect(screen.queryByRole('option', { name: 'Up one' })).toBeNull();
-    await user.click(screen.getByRole('option', { name: 'To In Progress' }));
-    await waitFor(async () => expect((await client.listTasks()).find((t) => t.title === 'Due first')?.status).toBe('in_progress'));
-
+    expect(within(widget).queryByLabelText('Move ATLAS-4')).toBeNull();
     await user.click(within(widget).getByRole('button', { name: 'Due second' }));
     await screen.findByRole('dialog');
+  });
+});
+
+describe('project overview', () => {
+  it("sets the project's cost beside its alternative and shows the projected difference", async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    const other = (await client.createProject({ name: 'Outage Desk', key: 'DESK' })).project;
+    const year = new Date().getFullYear();
+    await client.createValueEntry({ projectId: project.id, category: 'implementation_cost', certainty: 'verified', label: 'Build', amountMinor: 2_000_000, periodStart: `${year}-01-01`, evidence: 'Timesheets.' });
+    await client.createValueEntry({ projectId: project.id, category: 'implementation_cost', certainty: 'projected', label: 'Finish', amountMinor: 1_000_000, periodStart: `${year}-01-01` });
+    await client.createValueEntry({ projectId: project.id, category: 'recurring_vendor_cost', certainty: 'projected', label: 'Licence', amountMinor: 5_000_000, cadence: 'annual', periodStart: `${year}-01-01` });
+    await client.createValueEntry({ projectId: other.id, category: 'implementation_cost', certainty: 'projected', label: 'Build', amountMinor: 700_000, periodStart: `${year}-01-01` });
+    renderApp(client, `#/projects/${project.id}`);
+
+    const section = (await screen.findByRole('heading', { name: 'Cost against alternative' })).closest('section') as HTMLElement;
+    await within(section).findByText('Projected saving against the alternative');
+    expect(within(section).getByText('$20,000 verified, $10,000 projected')).toBeTruthy();
+    expect(within(section).getByText('Building costs less than buying')).toBeTruthy();
+    // Cost $30,000 against a $50,000 alternative.
+    expect(within(section).getAllByText('$30,000')).toHaveLength(2);
+    expect(within(section).getAllByText('$50,000')).toHaveLength(2);
+
+    // Over three years the yearly licence counts three times; the one-time build once.
+    await user.click(within(section).getByRole('combobox', { name: 'Period compared' }));
+    await user.click(screen.getByRole('option', { name: 'Over 3 years' }));
+    await waitFor(() => expect(within(section).getAllByText('$150,000')).toHaveLength(2));
+    expect(within(section).getByText('$120,000')).toBeTruthy();
+    cleanup();
+
+    // A project with a cost and no alternative says there is nothing to compare against.
+    renderApp(client, `#/projects/${other.id}`);
+    await screen.findByText(/^No alternative entered yet/);
   });
 });
 
@@ -228,6 +361,58 @@ describe('agents', () => {
   });
 });
 
+describe('status dots', () => {
+  it('shows a blocked task as a numbered circle on the project card and in the sidebar', async () => {
+    const { client, project } = await withProject();
+    const task = await client.createTask({ projectId: project.id, title: 'Feed auth', status: 'in_progress' });
+    await client.setTaskBlocked(task.id, 'Waiting on access');
+    renderApp(client, '#/projects');
+
+    const card = await screen.findByRole('link', { name: /Parcel Atlas.*Open/ });
+    expect(within(card).getByTitle('1 blocked task').textContent).toContain('1');
+    expect(within(card).queryByText('1 blocked')).toBeNull();
+
+    const sidebar = within(screen.getByRole('navigation', { name: 'Primary' }));
+    const row = await sidebar.findByRole('link', { name: /^Parcel Atlas.*1 blocked task$/ });
+    expect(row.querySelector('.status-dot-blocked')).not.toBeNull();
+  });
+});
+
+describe('project page', () => {
+  it('goes back to the Projects page from the link before the title', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    renderApp(client, `#/projects/${project.id}/tasks`);
+
+    await screen.findByRole('heading', { level: 1, name: 'Parcel Atlas' });
+    const back = screen.getAllByRole('link', { name: 'Projects' }).find((link) => link.classList.contains('back-link'));
+    expect(back?.textContent).toBe('Projects');
+    await user.click(back!);
+
+    await screen.findByRole('heading', { level: 1, name: 'Projects' });
+    expect(window.location.hash).toBe('#/projects');
+  });
+
+  it('edits the name and purpose in place on the Overview', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    renderApp(client, `#/projects/${project.id}`);
+
+    const name = await screen.findByRole('textbox', { name: 'Project name' });
+    await user.clear(name);
+    await user.type(name, 'Parcel Atlas 2{Enter}');
+    const purpose = screen.getByRole('textbox', { name: 'Purpose' });
+    await user.click(purpose);
+    await user.type(purpose, 'Maps every parcel{Enter}');
+
+    await waitFor(async () => {
+      const saved = await client.getProject(project.id);
+      expect(saved.project.name).toBe('Parcel Atlas 2');
+      expect(saved.project.businessPurpose).toContain('Maps every parcel');
+    });
+  });
+});
+
 describe('workspaces', () => {
   it('shows nothing from one workspace in another', async () => {
     const user = userEvent.setup();
@@ -235,9 +420,13 @@ describe('workspaces', () => {
     await client.createWorkspace('Personal projects');
     renderApp(client, '#/projects');
 
-    await screen.findByRole('cell', { name: /Parcel Atlas/ });
-    await user.click(screen.getByLabelText('Workspace'));
-    await user.click(screen.getByRole('option', { name: 'Personal projects' }));
+    // The project's card: one link holding its name and its counts.
+    await screen.findByRole('link', { name: /Parcel Atlas.*Open/ });
+    // Workspaces are switched in Settings; the sidebar has no switcher.
+    await user.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Settings' }));
+    const other = (await screen.findByText('Personal projects')).closest('li');
+    if (!other) throw new Error('expected a row for the other workspace');
+    await user.click(within(other).getByRole('button', { name: 'Open' }));
 
     await screen.findByText('This workspace has no projects yet');
     expect(screen.queryByText('Parcel Atlas')).toBeNull();

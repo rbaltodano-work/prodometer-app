@@ -4,6 +4,9 @@
 // historical (decisions; never edited). An agent cannot change persistent context. It
 // proposes a change, and the change is applied only when the human approves it here,
 // after seeing exactly what would change.
+//
+// Above the records are the repository's own Markdown files (RepositoryDocuments): the
+// AGENTS.md or CLAUDE.md agents read, README.md and docs/, shown and edited on disk.
 
 import { useState, type FormEvent } from 'react';
 import { useAct, useLoad } from '../../app/client';
@@ -12,7 +15,9 @@ import { Dialog, ErrorNote, Field, Loading, Section, fieldError } from '../../ui
 import { diffLines, diffSummary } from '../../ui/diff';
 import { CONTEXT_CATEGORY_HELP, CONTEXT_CATEGORY_LABEL, timeAgo } from '../../ui/format';
 import { Select } from '../../ui/Select';
+import { Ticker } from '../../ui/Ticker';
 import { CONTEXT_CATEGORY_ICON, enumOptions } from '../../ui/icons';
+import { RepositoryDocuments } from './RepositoryDocuments';
 
 export function DiffView({ before, after }: { before: string; after: string }) {
   const diff = diffLines(before, after);
@@ -159,6 +164,8 @@ export function ContextPanel({ projectId }: { projectId: Id }) {
   const records = useLoad(['context', projectId], (c) => c.listContextRecords(projectId));
   const proposals = useLoad(['proposals', projectId], (c) => c.listProposals({ projectId }));
   const [dialog, setDialog] = useState<{ record?: ContextRecord; category?: ContextCategory } | null>(null);
+  const [deleting, setDeleting] = useState<Id | null>(null);
+  const remove = useAct();
 
   if (records.isPending || proposals.isPending) return <Loading what="context" />;
   const pending = (proposals.data ?? []).filter((p) => p.status === 'pending');
@@ -169,18 +176,22 @@ export function ContextPanel({ projectId }: { projectId: Id }) {
       <ErrorNote error={records.error ?? proposals.error} />
 
       {pending.length > 0 ? (
-        <Section title={`Waiting for your approval (${pending.length})`} note="Nothing an agent proposes is applied until you approve it.">
+        <Section title={<>Waiting for your approval (<Ticker value={pending.length} />)</>} note="Nothing an agent proposes is applied until you approve it.">
           <div className="stack">
             {pending.map((proposal) => (
-              <ProposalCard key={proposal.id} proposal={proposal} canWriteFiles={capabilities.data?.repositoryFiles ?? false} />
+              // Applying an agent's proposed change to a file is not built yet, even where
+              // files can be read and edited by hand.
+              <ProposalCard key={proposal.id} proposal={proposal} canWriteFiles={false} />
             ))}
           </div>
         </Section>
       ) : null}
 
+      {capabilities.data?.repositoryFiles ? <RepositoryDocuments projectId={projectId} /> : null}
+
       {capabilities.data && !capabilities.data.repositoryFiles ? (
         <div className="note">
-          Instruction files kept in a repository, such as AGENTS.md, are read from disk by the desktop app and are never copied into Houston for editing. The browser preview cannot read them,
+          Instruction files kept in a repository, such as AGENTS.md, are read from disk by the desktop app and are never copied into Prodometer for editing. The browser preview cannot read them,
           so only the records below are shown.
         </div>
       ) : null}
@@ -208,11 +219,28 @@ export function ContextPanel({ projectId }: { projectId: Id }) {
                       version {record.version} · changed {timeAgo(record.updatedAt)}
                     </span>
                     {category === 'historical' ? null : (
-                      <button className="button button-quiet button-small" type="button" onClick={() => setDialog({ record })}>
-                        Edit
-                      </button>
+                      <>
+                        <button className="button button-quiet button-small" type="button" onClick={() => setDialog({ record })}>
+                          Edit
+                        </button>
+                        {deleting === record.id ? (
+                          <>
+                            <button className="button button-danger button-small" type="button" disabled={remove.busy} onClick={() => void remove.run((c) => c.deleteContextRecord(record.id), () => setDeleting(null))}>
+                              Remove for good
+                            </button>
+                            <button className="button button-small" type="button" onClick={() => setDeleting(null)}>
+                              Keep
+                            </button>
+                          </>
+                        ) : (
+                          <button className="button button-quiet button-small" type="button" onClick={() => setDeleting(record.id)}>
+                            Remove
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
+                  {deleting === record.id ? <ErrorNote error={remove.error} /> : null}
                   <p className="prose muted">{record.body}</p>
                 </div>
               ))}

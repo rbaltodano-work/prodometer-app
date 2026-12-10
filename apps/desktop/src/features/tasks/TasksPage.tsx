@@ -6,7 +6,7 @@ export function TasksPage() {
     <>
       <header className="page-header">
         <h1 className="page-title">Tasks</h1>
-        <span className="page-summary">Every task in this workspace. Drag a card, or use its Move menu.</span>
+        <span className="page-summary">Every task in this workspace. Drag a card, or open it to move it.</span>
         <div className="actions">
           <a className="button button-primary" href={href('/tasks', { new: 'task' })}>
             New task

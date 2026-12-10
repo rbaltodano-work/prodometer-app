@@ -13,11 +13,11 @@ rem   offline-windows.cmd     fetch the kit, install Node.js and packages, run t
 rem
 rem Safe to run again: anything already present is skipped.
 
-title Houston offline setup
+title Prodometer offline setup
 cd /d "%~dp0..\.."
 set "ROOT=%CD%"
 for %%I in ("%ROOT%\..") do set "PARENT=%%~fI"
-set "KIT=%PARENT%\houston-offline-kit"
+set "KIT=%PARENT%\prodometer-offline-kit"
 set "NODE_VERSION=v26.15.0"
 set "NODE_NAME=node-%NODE_VERSION%-win-x64"
 set "NODE_HOME=%LOCALAPPDATA%\Programs\%NODE_NAME%"
@@ -29,9 +29,9 @@ set "R_NPM=not run"
 set "R_CARGO=not run"
 set "R_CHECKS=not run"
 
-> "%LOG%" echo Houston offline setup, %DATE% %TIME%
+> "%LOG%" echo Prodometer offline setup, %DATE% %TIME%
 echo.
-echo  Houston offline setup
+echo  Prodometer offline setup
 echo  =====================
 
 rem ---- 1. The kit ------------------------------------------------------------
@@ -90,9 +90,9 @@ if not exist "%ROOT%\.cargo" mkdir "%ROOT%\.cargo"
 set "R_CARGO=crates ready"
 set "HAVE_BT=no"
 if not exist "%VSWHERE%" goto :bt_known
-"%VSWHERE%" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\houston-vswhere.txt" 2>nul
-findstr /r "." "%TEMP%\houston-vswhere.txt" >nul 2>&1 && set "HAVE_BT=yes"
-del "%TEMP%\houston-vswhere.txt" >nul 2>&1
+"%VSWHERE%" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\prodometer-vswhere.txt" 2>nul
+findstr /r "." "%TEMP%\prodometer-vswhere.txt" >nul 2>&1 && set "HAVE_BT=yes"
+del "%TEMP%\prodometer-vswhere.txt" >nul 2>&1
 :bt_known
 if exist "%USERPROFILE%\.cargo\bin\cargo.exe" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 where cargo >nul 2>&1
