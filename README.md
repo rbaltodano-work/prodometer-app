@@ -1,15 +1,15 @@
-# Houston
+# Prodometer
 
 Local-first mission control for an engineer who runs several software projects and several
 AI coding agents at once.
 
-Houston keeps the projects, tasks, shared context, agent activity and business value in one
+Prodometer keeps the projects, tasks, shared context, agent activity and business value in one
 place on your machine. It does not write code and does not replace Claude Code, Cursor, Codex
-or any other agent. Those tools connect to Houston over the Model Context Protocol (MCP) to
+or any other agent. Those tools connect to Prodometer over the Model Context Protocol (MCP) to
 read context, claim tasks, report progress and ask for review; you stay in charge of what
 counts as done and what becomes permanent project context.
 
-Houston needs no hosted service, no account and no AI model to do its core job.
+Prodometer needs no hosted service, no account and no AI model to do its core job.
 
 ## Status
 
@@ -30,7 +30,7 @@ what exists, what has been verified and what has not.
 ## Repository layout
 
 ```
-crates/houston-core/     Domain rules, services, persistence. No UI dependency.
+crates/prodometer-core/  Domain rules, services, persistence. No UI dependency.
   migrations/            SQL schema for the workspace and registry databases
   src/domain/            Pure rules: authorization, task lifecycle, ranking, value arithmetic
   src/persistence/sql/   Named SQL statements shared by the core and the schema tests
@@ -46,7 +46,7 @@ tools/schema-tests/      Schema verification (Node built-ins only)
 docs/                    Architecture, security model, MCP reference, decisions, status
 ```
 
-The Tauri shell (`apps/desktop/src-tauri`) and the MCP adapter (`crates/houston-mcp`) are
+The Tauri shell (`apps/desktop/src-tauri`) and the MCP adapter (`crates/prodometer-mcp`) are
 planned and not yet present.
 
 ## Development
