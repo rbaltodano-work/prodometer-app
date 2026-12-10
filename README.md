@@ -41,6 +41,7 @@ apps/desktop/            The user interface (React, TypeScript, Vite)
   src/styles/            Design tokens and component styles
 design/preview.html      Static mock-up of the Overview page, for reviewing the design
 tools/setup/             setup-windows.cmd: installs everything missing for building on Windows
+                         offline-windows.cmd: the same from the offline-kit branch, no admin
 tools/schema-tests/      Schema verification (Node built-ins only)
 docs/                    Architecture, security model, MCP reference, decisions, status
 ```
@@ -58,6 +59,11 @@ Requirements today:
 On Windows, double-click `tools/setup/setup-windows.cmd` to install everything that is
 missing; it asks for an administrator password only for the parts that need one. Run it
 with `/check` to see what is missing without installing anything.
+
+Without an administrator or a download from nodejs.org, npm or crates.io, double-click
+`tools/setup/offline-windows.cmd` instead. It fetches the `offline-kit` branch (Node.js for
+Windows, the npm packages and the Rust crates) through Git, installs Node.js for the
+current user and runs the interface checks. It cannot supply the C++ Build Tools.
 
 To build and run the desktop application you will additionally need the
 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/): on Windows the Microsoft

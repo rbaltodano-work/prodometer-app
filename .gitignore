@@ -1,4 +1,6 @@
 # Build output
+# Written by tools/setup/offline-windows.cmd to use the offline kit
+/.cargo/
 target/
 dist/
 node_modules/

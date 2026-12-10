@@ -70,13 +70,14 @@ with C++") are still needed to link any Rust test or binary, and therefore to bu
 installing them needs administrator approval. The Tauri CLI is not installed on either
 machine yet.
 
-The Windows work laptop also has **no Node.js** (checked 2026-12-10). Until
-`tools/setup/setup-windows.cmd` has been run there, nothing can be run or tested on it:
-not the interface, its tests or the schema tests (Node), and not the Rust code either,
-because `rusqlite` compiles SQLite with the C++ Build Tools even for `cargo check`.
-Work done there (documents, ADRs, SQL migrations, Rust or TypeScript changes) is
-unverified until the commands in AGENTS.md pass on a machine with the tools. Everything
-committed up to 2026-12-10 passed all of them on macOS.
+The Windows work laptop also has **no Node.js** (as of 2026-12-10). For it, the
+`offline-kit` branch holds Node.js v26.15.0 for Windows, an npm cache with the Windows
+native packages, and the vendored Rust crates; `tools/setup/offline-windows.cmd` installs
+from it without an administrator. On macOS, `npm ci --offline --os=win32` and `cargo test
+--offline` against the kit both succeeded; **the script itself has not been run on
+Windows.** Even with the kit, the Rust code cannot be built there until the Build Tools
+are installed, because `rusqlite` compiles SQLite with them even for `cargo check`. The
+kit must be rebuilt when `package-lock.json` or `Cargo.lock` changes.
 
 ## Known limitations
 
@@ -109,9 +110,9 @@ committed up to 2026-12-10 passed all of them on macOS.
   Clear button, which the design system does not specify. Covered by
   `src/ui/DatePicker.test.tsx`; checked in a browser in light and dark, in a dialog and a
   toolbar.
-  The font stack names Inter first, but Inter is not installed, so the system font
-  (Segoe UI on Windows) is what shows. Bundling it needs `@fontsource-variable/inter` and
-  permission to install it. Dialog and menu motion is written for `dialog` and ARIA roles
+  Inter is bundled (`@fontsource-variable/inter`, SIL Open Font License, imported in
+  `main.tsx`; 2026-12-10). The build includes it; it has not been looked at in a browser
+  yet. Dialog and menu motion is written for `dialog` and ARIA roles
   but has nothing to run against in the preview yet.
   The app's sidebar items carry Lucide outline icons (`lucide-react`, ISC), sized and
   stroked from `--icon-size` and `--icon-stroke`; the typecheck and UI tests pass, but the

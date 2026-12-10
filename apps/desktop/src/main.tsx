@@ -6,6 +6,8 @@ import { ClientProvider } from './app/client';
 import { applyTheme, readTheme } from './app/theme';
 import { MemoryClient } from './services/memory/memoryClient';
 import { loadSample } from './services/memory/sample';
+// Inter is bundled with the app (SIL Open Font License); nothing is fetched at run time.
+import '@fontsource-variable/inter';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/app.css';
