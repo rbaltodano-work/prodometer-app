@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import type { AttentionReason, Priority, Progress, ProjectStatus, SessionState, Task } from '../domain/types';
 import type { ProdometerError } from '../services/client';
 import { Ticker } from './Ticker';
+import { playDialogExit } from './dialogExit';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL, SESSION_STATE_LABEL, dueLabel, reasonLabel, reasonTone } from './format';
 
 export function Dialog({ title, onClose, wide, children }: { title: ReactNode; onClose: () => void; wide?: boolean; children: ReactNode }) {
@@ -16,6 +17,15 @@ export function Dialog({ title, onClose, wide, children }: { title: ReactNode; o
     if (!element || element.open) return;
     if (typeof element.showModal === 'function') element.showModal();
     else element.setAttribute('open', '');
+  }, []);
+
+  // Every close path ends with the parent removing the dialog; as it goes, its exit plays.
+  // Still attached means StrictMode's rehearsal of an unmount, not a real one.
+  useEffect(() => {
+    const element = ref.current;
+    return () => {
+      if (element && !element.isConnected) playDialogExit(element);
+    };
   }, []);
 
   return (

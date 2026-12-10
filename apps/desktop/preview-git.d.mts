@@ -41,4 +41,49 @@ export function createGitHandler(
   read?: (path: string) => Promise<unknown>,
   version?: () => Promise<string | null>,
 ): (req: StoreRequest, res: StoreResponse) => Promise<void>;
-export function previewGit(): Plugin;
+export const DIFF_PATH: string;
+export const MAX_DIFF_BYTES: number;
+export const MAX_DIFF_FILES: number;
+export const MAX_DIFF_LINES: number;
+export const MAX_FILE_LINES: number;
+
+export interface DiffLine {
+  kind: 'context' | 'added' | 'removed';
+  text: string;
+  oldLine: number | null;
+  newLine: number | null;
+}
+
+export interface DiffFile {
+  path: string;
+  oldPath: string | null;
+  change: 'added' | 'removed' | 'modified' | 'renamed';
+  binary: boolean;
+  insertions: number;
+  deletions: number;
+  hunks: { header: string; lines: DiffLine[] }[];
+  truncated: boolean;
+}
+
+export interface FolderDiff {
+  state: 'ok' | 'no_upstream' | 'too_large' | 'git_missing' | 'error';
+  checkedAt: number;
+  message: string | null;
+  base: string | null;
+  baseHash: string | null;
+  fetchedAt: number | null;
+  files: DiffFile[];
+  omittedFiles: number;
+  unstaged: number;
+  untracked: number;
+}
+
+export function diffArguments(baseHash: string): string[];
+export function unquotePath(text: string): string;
+export function parseDiff(output: string, limits?: { maxFiles?: number; maxLines?: number; maxFileLines?: number }): { files: DiffFile[]; omittedFiles: number };
+export function readDiff(root: string, now?: number): Promise<FolderDiff>;
+export function createDiffHandler(
+  dataDir: string,
+  read?: (root: string) => Promise<unknown>,
+): (req: StoreRequest, res: StoreResponse) => Promise<void>;
+export function previewGit(dataDir?: string): Plugin;

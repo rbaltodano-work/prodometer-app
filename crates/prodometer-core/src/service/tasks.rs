@@ -20,7 +20,7 @@ use crate::domain::task::{self as rules, Assignee, Priority, ReviewDecision, Tas
 use crate::domain::{Actor, ActorKind};
 use crate::persistence::TASK_CLAIM_SQL;
 
-const TASK_SELECT: &str = "SELECT t.*, p.key AS project_key, s.agent_name AS agent_name
+pub(super) const TASK_SELECT: &str = "SELECT t.*, p.key AS project_key, s.agent_name AS agent_name
      FROM task t
      JOIN project p ON p.id = t.project_id
      LEFT JOIN agent_session s ON s.id = t.assignee_session_id";
@@ -114,6 +114,27 @@ impl WorkspaceService {
     // ---- Creating and editing ----------------------------------------------
 
     pub fn create_task(&self, actor: &Actor, input: TaskInput) -> ServiceResult<Task> {
+        self.write(|tx| {
+            let task = self.insert_task(tx, actor, &input)?;
+            self.log_task(
+                tx,
+                actor,
+                &task,
+                "task.created",
+                format!("Created {}: {}", task.display_id, task.title),
+            )?;
+            Ok(task)
+        })
+    }
+
+    /// Checks and inserts a task inside the caller's transaction. The caller records it
+    /// in the history, so that a task made from something else can say so.
+    pub(super) fn insert_task(
+        &self,
+        tx: &Connection,
+        actor: &Actor,
+        input: &TaskInput,
+    ) -> ServiceResult<Task> {
         let status = match input.status.as_deref() {
             None => TaskStatus::Backlog,
             Some(s) => input::one_of("status", s, TaskStatus::parse)?,
@@ -125,54 +146,44 @@ impl WorkspaceService {
         };
         let due_date =
             input::optional_date("dueDate", "Due date", input.due_date.as_deref())?.map(|d| d.to_string());
-        self.write(|tx| {
-            self.check_agent_session(tx, actor)?;
-            actor.require_project_read(&input.project_id)?;
-            let project = load_project(tx, &input.project_id)?
-                .ok_or_else(|| ServiceError::not_found("Project not found."))?;
-            rules::check_create(actor, &project.id, project.status == ProjectStatus::Archived, status)?;
-            check_refs(tx, &project.id, input.repository_id.as_deref(), input.milestone_id.as_deref())?;
-            let number: i64 = tx.query_row(
-                "UPDATE project SET next_task_number = next_task_number + 1 WHERE id = ?1
-                 RETURNING next_task_number - 1",
-                [&project.id],
-                |r| r.get(0),
-            )?;
-            let rank = rank::between(last_rank(tx, &project.id, status, None)?.as_deref(), None)?;
-            let id = new_id();
-            let now = self.now();
-            tx.execute(
-                "INSERT INTO task (id, project_id, repository_id, milestone_id, number, title, description,
-                                   acceptance_criteria, status, priority, due_date, rank, created_by_kind,
-                                   created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
-                params![
-                    id,
-                    project.id,
-                    input.repository_id,
-                    input.milestone_id,
-                    number,
-                    title,
-                    input.description.as_deref().map_or("", str::trim),
-                    input.acceptance_criteria.as_deref().map_or("", str::trim),
-                    status.as_str(),
-                    priority.as_str(),
-                    due_date,
-                    rank,
-                    actor.kind().as_str(),
-                    now,
-                ],
-            )?;
-            let task = load_task(tx, &id)?;
-            self.log_task(
-                tx,
-                actor,
-                &task,
-                "task.created",
-                format!("Created {}: {}", task.display_id, task.title),
-            )?;
-            Ok(task)
-        })
+        self.check_agent_session(tx, actor)?;
+        actor.require_project_read(&input.project_id)?;
+        let project = load_project(tx, &input.project_id)?
+            .ok_or_else(|| ServiceError::not_found("Project not found."))?;
+        rules::check_create(actor, &project.id, project.status == ProjectStatus::Archived, status)?;
+        check_refs(tx, &project.id, input.repository_id.as_deref(), input.milestone_id.as_deref())?;
+        let number: i64 = tx.query_row(
+            "UPDATE project SET next_task_number = next_task_number + 1 WHERE id = ?1
+             RETURNING next_task_number - 1",
+            [&project.id],
+            |r| r.get(0),
+        )?;
+        let rank = rank::between(last_rank(tx, &project.id, status, None)?.as_deref(), None)?;
+        let id = new_id();
+        let now = self.now();
+        tx.execute(
+            "INSERT INTO task (id, project_id, repository_id, milestone_id, number, title, description,
+                               acceptance_criteria, status, priority, due_date, rank, created_by_kind,
+                               created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+            params![
+                id,
+                project.id,
+                input.repository_id,
+                input.milestone_id,
+                number,
+                title,
+                input.description.as_deref().map_or("", str::trim),
+                input.acceptance_criteria.as_deref().map_or("", str::trim),
+                status.as_str(),
+                priority.as_str(),
+                due_date,
+                rank,
+                actor.kind().as_str(),
+                now,
+            ],
+        )?;
+        load_task(tx, &id)
     }
 
     /// Changes a task's details. With `expected_version`, refuses if someone changed it since.
@@ -981,7 +992,7 @@ fn checklist_task(conn: &Connection, item_id: &str) -> ServiceResult<String> {
 
 // ---- Rows ------------------------------------------------------------------
 
-fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
+pub(super) fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     let key: String = row.get("project_key")?;
     let number: i64 = row.get("number")?;
     let assignee = match row.get::<_, Option<String>>("assignee_kind")?.as_deref() {
@@ -1047,7 +1058,7 @@ fn comment_from_row(row: &Row<'_>) -> rusqlite::Result<TaskComment> {
     })
 }
 
-fn link_from_row(row: &Row<'_>) -> rusqlite::Result<TaskLink> {
+pub(super) fn link_from_row(row: &Row<'_>) -> rusqlite::Result<TaskLink> {
     Ok(TaskLink {
         id: row.get("id")?,
         task_id: row.get("task_id")?,

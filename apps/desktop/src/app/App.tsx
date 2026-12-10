@@ -21,6 +21,8 @@ import { Logo } from '../ui/Logo';
 import { useFold } from '../ui/useFold';
 import { Ticker } from '../ui/Ticker';
 import { StatusDots, projectStatusDots } from '../ui/StatusDots';
+import { ReorderList, type ReorderHandle } from '../ui/ReorderList';
+import { arrange, useSidebarOrder } from './sidebarOrder';
 
 const NAV: Array<{ label: string; path: string; segment: string; icon: LucideIcon }> = [
   { label: 'Overview', path: '/', segment: '', icon: LayoutDashboard },
@@ -63,6 +65,8 @@ export function App() {
   const route = useRoute();
   const projects = useLoad(['projects', 'sidebar'], (c) => c.listProjects());
   const inbox = useLoad(['notifications', 'open'], (c) => c.listNotifications());
+  const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
+  const [order, saveOrder] = useSidebarOrder(workspaces.data?.activeId);
   const projectsFold = useFold<HTMLUListElement>();
   const [overlay, setOverlay] = useState<'search' | 'help' | null>(null);
   useShortcuts((action) => {
@@ -78,8 +82,8 @@ export function App() {
   const taskId = route.query.get('task');
   const creating = route.query.get('new');
 
-  const link = (item: (typeof NAV)[number]) => (
-    <a key={item.path} className="nav-item" href={href(item.path)} aria-current={current === item.segment && !onProjectPage ? 'page' : undefined}>
+  const link = (item: (typeof NAV)[number], handle?: ReorderHandle) => (
+    <a key={item.path} className="nav-item" href={href(item.path)} aria-current={current === item.segment && !onProjectPage ? 'page' : undefined} {...handle}>
       <item.icon className="nav-icon" aria-hidden="true" />
       {item.label}
       {item.segment === 'inbox' && openCount > 0 ? (
@@ -96,15 +100,21 @@ export function App() {
     if (event.shiftKey || (projectsFold.open && !onProjectsPage)) navigate('/projects');
     else projectsFold.toggle();
   };
-  // Settings sits apart at the bottom of the sidebar; the compact bar shows every link.
+  // Settings sits apart at the bottom of the sidebar; the compact bar shows every link. The
+  // other pages and the projects are in the order the person put them in (sidebarOrder.ts).
   const settingsItem = NAV.find((item) => item.segment === 'settings');
-  const mainItems = NAV.filter((item) => item !== settingsItem);
+  const mainItems = arrange(
+    NAV.filter((item) => item !== settingsItem),
+    order.pages,
+    (item) => item.segment,
+  );
+  const sidebarProjects = projects.data ? arrange(projects.data, order.projects, (summary) => summary.project.id) : null;
   // The projects hang under the Projects item, joined to its icon by branch lines. When the
   // list folds away (see pressProjects) its rows leave one by one and the lines draw back
   // into the icon (ui/useFold.ts); the plus beside it, shown on hover, starts a new one. Each
   // row carries its place (--i) and the list its length (--n), which the motion is timed from.
-  const projectList = projects.data ? (
-    <ul
+  const projectList = sidebarProjects ? (
+    <ReorderList
       ref={projectsFold.ref}
       // A class, not only data-motion, so layout motion (ui/layoutMotion.ts) sees the list
       // leave the flow as closing starts and slides the items below up at once.
@@ -112,24 +122,34 @@ export function App() {
       id="nav-projects"
       aria-label="Projects"
       data-motion={projectsFold.motion ?? undefined}
-      style={{ '--n': Math.max(projects.data.length, 1) } as CSSProperties}
-    >
-      {projects.data.map((summary, index) => (
-        <li key={summary.project.id} style={{ '--i': index } as CSSProperties}>
-          <a className="nav-item" href={href(`/projects/${summary.project.id}`)} aria-current={onProjectPage === summary.project.id ? 'page' : undefined}>
-            <span className="row-title" style={{ fontWeight: 'inherit' }}>
-              {summary.project.name}
-            </span>
-            <StatusDots dots={projectStatusDots(summary)} />
-          </a>
-        </li>
-      ))}
-      {projects.data.length === 0 ? (
-        <li style={{ '--i': 0 } as CSSProperties}>
-          <span className="nav-item faint">None yet</span>
-        </li>
-      ) : null}
-    </ul>
+      style={{ '--n': Math.max(sidebarProjects.length, 1) } as CSSProperties}
+      items={sidebarProjects}
+      idOf={(summary) => summary.project.id}
+      nameOf={(summary) => summary.project.name}
+      onReorder={(ids) => saveOrder({ ...order, projects: ids })}
+      itemProps={(_, index) => ({ style: { '--i': index } as CSSProperties })}
+      renderItem={(summary, handle) => (
+        <a className="nav-item" href={href(`/projects/${summary.project.id}`)} aria-current={onProjectPage === summary.project.id ? 'page' : undefined} {...handle}>
+          <span className="row-title" style={{ fontWeight: 'inherit' }}>
+            {summary.project.name}
+          </span>
+          <StatusDots dots={projectStatusDots(summary)} />
+        </a>
+      )}
+      renderOverlay={(summary) => (
+        <span className="nav-item nav-overlay">
+          <span className="row-title">{summary.project.name}</span>
+          <StatusDots dots={projectStatusDots(summary)} />
+        </span>
+      )}
+      after={
+        sidebarProjects.length === 0 ? (
+          <li style={{ '--i': 0 } as CSSProperties}>
+            <span className="nav-item faint">None yet</span>
+          </li>
+        ) : null
+      }
+    />
   ) : null;
 
   return (
@@ -149,10 +169,16 @@ export function App() {
             </kbd>
           </button>
 
-          <ul className="nav">
-            {mainItems.map((item) =>
+          <ReorderList
+            className="nav"
+            items={mainItems}
+            idOf={(item) => item.segment}
+            nameOf={(item) => item.label}
+            onReorder={(pages) => saveOrder({ ...order, pages })}
+            itemProps={(item) => (item.segment === 'projects' ? { className: 'nav-group' } : {})}
+            renderItem={(item, handle) =>
               item.segment === 'projects' ? (
-                <li key={item.path} className="nav-group">
+                <>
                   <div className="nav-parent">
                     <button
                       type="button"
@@ -161,6 +187,7 @@ export function App() {
                       aria-controls="nav-projects"
                       aria-current={onProjectsPage ? 'page' : undefined}
                       onClick={pressProjects}
+                      {...handle}
                     >
                       <item.icon className="nav-icon" aria-hidden="true" />
                       {item.label}
@@ -170,12 +197,18 @@ export function App() {
                     </button>
                   </div>
                   {projectsFold.shown ? projectList : null}
-                </li>
+                </>
               ) : (
-                <li key={item.path}>{link(item)}</li>
-              ),
+                link(item, handle)
+              )
+            }
+            renderOverlay={(item) => (
+              <span className="nav-item nav-overlay">
+                <item.icon className="nav-icon" aria-hidden="true" />
+                {item.label}
+              </span>
             )}
-          </ul>
+          />
 
           {settingsItem ? (
             <ul className="nav sidebar-foot">
@@ -186,7 +219,7 @@ export function App() {
 
         <main className="main">
           <nav className="topnav" aria-label="Primary, compact">
-            {NAV.map(link)}
+            {[...mainItems, ...(settingsItem ? [settingsItem] : [])].map((item) => link(item))}
             <button type="button" className="nav-item" onClick={() => setOverlay('search')}>
               <Search className="nav-icon" aria-hidden="true" />
               Search

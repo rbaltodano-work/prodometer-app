@@ -93,5 +93,6 @@ export function isMac(): boolean {
 /** A key as it is printed on the keyboard here. */
 export function keyLabel(key: string): string {
   if (key === 'Mod') return isMac() ? '⌘' : 'Ctrl';
+  if (key === 'Alt') return isMac() ? '⌥' : 'Alt';
   return key;
 }

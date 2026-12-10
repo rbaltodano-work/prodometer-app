@@ -2,7 +2,7 @@
 // stand-in with files held in memory.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../app/App';
@@ -169,6 +169,81 @@ describe('repository files on the Context tab', () => {
     expect(guide.getAttribute('aria-pressed')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Open' }));
     await within(await screen.findByRole('dialog')).findByLabelText('Contents of docs/guide.md');
+  });
+
+  it('zooms with the buttons, the keyboard and Ctrl+scroll, and pans with the arrow keys', async () => {
+    const user = userEvent.setup();
+    await setup();
+    const canvas = await screen.findByRole('group', { name: /Files and their links/ });
+    const world = canvas.querySelector<HTMLElement>('.doc-web-world')!;
+    const level = () => screen.getByRole('button', { name: /^Zoom \d+%/ }).textContent;
+    expect(level()).toBe('100%');
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(level()).toBe('125%');
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(level()).toBe('80%');
+    await user.click(screen.getByRole('button', { name: /^Zoom 80%/ }));
+    expect(level()).toBe('100%');
+
+    canvas.focus();
+    await user.keyboard('+');
+    expect(level()).toBe('125%');
+    await user.keyboard('0');
+    expect(level()).toBe('100%');
+    const before = world.style.transform;
+    await user.keyboard('{ArrowLeft}');
+    expect(world.style.transform).not.toBe(before);
+    expect(world.style.transform).toMatch(/^translate\(60px(, 0px)?\)/);
+
+    // Ctrl+scroll zooms (and is kept from zooming the page); plain scrolling is left alone.
+    const plain = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+    expect(level()).toBe('100%');
+    const zoom = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => void canvas.dispatchEvent(zoom));
+    expect(zoom.defaultPrevented).toBe(true);
+    expect(Number(level()!.replace('%', ''))).toBeGreaterThan(100);
+  });
+
+  it('resets the view with R, on the canvas or with the pointer over the web, and leaves R alone elsewhere', async () => {
+    const user = userEvent.setup();
+    await setup();
+    const canvas = await screen.findByRole('group', { name: /Files and their links/ });
+    const world = canvas.querySelector<HTMLElement>('.doc-web-world')!;
+    const level = () => screen.getByRole('button', { name: /^Zoom \d+%/ }).textContent;
+    const atStart = /^translate\(0px(, 0px)?\) scale\(1\)$/;
+    const pressR = (target: Element) => {
+      const event = new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true });
+      act(() => void target.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+
+    // With focus on the canvas.
+    canvas.focus();
+    await user.keyboard('{ArrowLeft}+');
+    expect(world.style.transform).not.toMatch(atStart);
+    await user.keyboard('r');
+    expect(world.style.transform).toMatch(atStart);
+    expect(level()).toBe('100%');
+
+    // With the pointer over the web and focus elsewhere (here the zoom button just clicked),
+    // R is taken before the window's own R.
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(level()).toBe('125%');
+    expect(pressR(screen.getByRole('button', { name: 'Zoom in' }))).toBe(true);
+    expect(level()).toBe('100%');
+    expect(world.style.transform).toMatch(atStart);
+    expect(window.location.hash).toMatch(/\/context$/);
+
+    // Once the pointer has left, R is the window's again: capture a request.
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    await user.hover(document.body);
+    expect(level()).toBe('125%');
+    pressR(document.body);
+    expect(window.location.hash).toContain('new=request');
   });
 
   it('opens a file in the web with a double-click', async () => {

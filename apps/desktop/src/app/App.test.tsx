@@ -9,6 +9,7 @@ import { MemoryClient } from '../services/memory/memoryClient';
 import { loadSample } from '../services/memory/sample';
 import { App } from './App';
 import { ClientProvider } from './client';
+import { forgetOrders } from './sidebarOrder';
 
 const MINUTE = 60_000;
 
@@ -130,6 +131,44 @@ describe('sidebar projects', () => {
     await user.keyboard('{/Shift}');
     await waitFor(() => expect(window.location.hash).toBe('#/projects'));
     expect(projects.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('moves a project or a page with Alt+arrow keys and keeps the order', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    await client.createProject({ name: 'Zoning Review', key: 'ZONE' });
+    window.localStorage.clear();
+    forgetOrders();
+    renderApp(client, '#/tasks');
+
+    const sidebar = screen.getByRole('navigation', { name: 'Primary' });
+    const list = await within(sidebar).findByRole('list', { name: 'Projects' });
+    const names = () => within(list).getAllByRole('link').map((a) => a.textContent);
+    expect(names()).toEqual(['Parcel Atlas', 'Zoning Review']);
+
+    within(list).getByRole('link', { name: 'Parcel Atlas' }).focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect(names()).toEqual(['Zoning Review', 'Parcel Atlas']);
+    // The moved item keeps focus, so it can be moved again, and staying put is not a navigation.
+    expect(document.activeElement?.textContent).toBe('Parcel Atlas');
+    expect(window.location.hash).toBe('#/tasks');
+    expect(screen.getByText('Parcel Atlas moved to place 2 of 2.')).toBeTruthy();
+
+    // Pages move the same way; Settings stays at the foot.
+    const pages = () => [...sidebar.querySelectorAll(':scope > ul.nav:not(.sidebar-foot) > li > a, :scope > ul.nav:not(.sidebar-foot) > li > .nav-parent > button.nav-item')].map((el) => el.textContent);
+    expect(pages()).toEqual(['Overview', 'Projects', 'Tasks', 'Activity', 'Inbox']);
+    within(sidebar).getByRole('link', { name: 'Inbox' }).focus();
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(pages()).toEqual(['Overview', 'Projects', 'Tasks', 'Inbox', 'Activity']);
+
+    // A fresh window reads the same order back.
+    cleanup();
+    forgetOrders();
+    renderApp(client, '#/tasks');
+    const again = await within(screen.getByRole('navigation', { name: 'Primary' })).findByRole('list', { name: 'Projects' });
+    await waitFor(() => expect(within(again).getAllByRole('link').map((a) => a.textContent)).toEqual(['Zoning Review', 'Parcel Atlas']));
+    window.localStorage.clear();
+    forgetOrders();
   });
 
   it('starts a new project from the plus', async () => {
@@ -368,13 +407,51 @@ describe('status dots', () => {
     await client.setTaskBlocked(task.id, 'Waiting on access');
     renderApp(client, '#/projects');
 
-    const card = await screen.findByRole('link', { name: /Parcel Atlas.*Open/ });
+    const link = await within(screen.getByRole('main')).findByRole('link', { name: 'Parcel Atlas' });
+    const card = link.closest<HTMLElement>('.project-card')!;
     expect(within(card).getByTitle('1 blocked task').textContent).toContain('1');
     expect(within(card).queryByText('1 blocked')).toBeNull();
 
     const sidebar = within(screen.getByRole('navigation', { name: 'Primary' }));
     const row = await sidebar.findByRole('link', { name: /^Parcel Atlas.*1 blocked task$/ });
     expect(row.querySelector('.status-dot-blocked')).not.toBeNull();
+  });
+});
+
+describe('folder colour', () => {
+  it('is picked from the folder on a project card, which is not the link to the project', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    renderApp(client, '#/projects');
+
+    const main = within(screen.getByRole('main'));
+    const link = await main.findByRole('link', { name: 'Parcel Atlas' });
+    expect(link.getAttribute('href')).toContain(`/projects/${project.id}`);
+    const folder = main.getByRole('combobox', { name: 'Folder colour for Parcel Atlas' });
+    expect(link.contains(folder)).toBe(false);
+
+    await user.click(folder);
+    expect(window.location.hash).toBe('#/projects');
+    await user.click(screen.getByRole('option', { name: 'Teal' }));
+
+    await waitFor(async () => expect((await client.getProject(project.id)).project.color).toBe('teal'));
+    expect(folder.querySelector('svg')?.style.getPropertyValue('--folder-color')).toBe('var(--project-color-teal)');
+    expect(window.location.hash).toBe('#/projects');
+  });
+
+  it('is picked from the keyboard at the top of the project Overview', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    renderApp(client, `#/projects/${project.id}`);
+
+    const folder = await screen.findByRole('combobox', { name: 'Folder colour for Parcel Atlas' });
+    folder.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('option', { name: 'Blue' }).getAttribute('aria-selected')).toBe('true');
+    await user.keyboard('{ArrowRight}{ArrowRight}{Enter}');
+
+    await waitFor(async () => expect((await client.getProject(project.id)).project.color).toBe('green'));
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });
 
@@ -420,8 +497,9 @@ describe('workspaces', () => {
     await client.createWorkspace('Personal projects');
     renderApp(client, '#/projects');
 
-    // The project's card: one link holding its name and its counts.
-    await screen.findByRole('link', { name: /Parcel Atlas.*Open/ });
+    // The project's card: its name is the link, and its counts are on the card.
+    const link = await within(screen.getByRole('main')).findByRole('link', { name: 'Parcel Atlas' });
+    expect(link.closest('.project-card')?.textContent).toContain('Open');
     // Workspaces are switched in Settings; the sidebar has no switcher.
     await user.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Settings' }));
     const other = (await screen.findByText('Personal projects')).closest('li');

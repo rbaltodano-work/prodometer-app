@@ -472,6 +472,34 @@ button {
   margin-left: var(--branch-end);
 }
 
+/* ---- Reordering the sidebar (ui/ReorderList.tsx) ---------------------------
+ * The item being dragged stays in the list, faded, where it would land; the carried copy
+ * is a raised row on the surface colour. */
+.nav > li[data-dragging="true"] {
+  opacity: 0.4;
+}
+
+.reorder-overlay {
+  cursor: grabbing;
+}
+
+.nav-overlay {
+  height: 100%;
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.nav-overlay .nav-icon {
+  color: currentColor;
+}
+
+.nav-overlay .status-dots {
+  --dot-ring: var(--surface);
+  margin-left: auto;
+}
+
 .nav-divider {
   height: 1px;
   margin: 0 var(--space-3);
@@ -1208,7 +1236,8 @@ button.row:active {
  * reading order. Each card carries its place (--i, from ProjectCards); from the eighth on
  * they arrive together. On the Overview they rise with their section instead.
  */
-.page-body > .project-cards > li {
+.page-body > .project-cards > li,
+.stage-list .project-cards > li {
   animation: rise var(--duration-enter) var(--ease) backwards;
   animation-delay: calc(min(var(--i, 0), 7) * var(--stagger-cards));
 }

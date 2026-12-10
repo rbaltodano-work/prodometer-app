@@ -22,11 +22,18 @@ pub struct Migration {
 }
 
 /// The schema of a workspace database, one file per workspace.
-pub const WORKSPACE_MIGRATIONS: &[Migration] = &[Migration {
-    number: 1,
-    name: "0001_initial.sql",
-    sql: include_str!("../../migrations/workspace/0001_initial.sql"),
-}];
+pub const WORKSPACE_MIGRATIONS: &[Migration] = &[
+    Migration {
+        number: 1,
+        name: "0001_initial.sql",
+        sql: include_str!("../../migrations/workspace/0001_initial.sql"),
+    },
+    Migration {
+        number: 2,
+        name: "0002_project_color.sql",
+        sql: include_str!("../../migrations/workspace/0002_project_color.sql"),
+    },
+];
 
 /// The schema of the registry, which lists the workspaces on this machine.
 pub const REGISTRY_MIGRATIONS: &[Migration] = &[Migration {

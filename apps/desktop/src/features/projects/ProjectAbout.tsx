@@ -1,12 +1,13 @@
-// The top of a project's Overview: its folder icon, its name and what it is for. Both are
-// fields drawn as plain text, like the name in the Overview greeting: click and type, Enter
-// saves, leaving the field saves, Escape puts the text back. An empty name is never saved.
+// The top of a project's Overview: its folder icon, its name and what it is for. Clicking the
+// folder picks its colour (ProjectFolder). The name and the purpose are fields drawn as plain
+// text, like the name in the Overview greeting: click and type, Enter saves, leaving the
+// field saves, Escape puts the text back. An empty name is never saved.
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useAct } from '../../app/client';
 import type { Project } from '../../domain/types';
 import { ErrorNote } from '../../ui/components';
-import { PROJECT_ICON } from '../../ui/icons';
+import { ProjectFolder } from './ProjectFolder';
 
 type Field = 'name' | 'purpose';
 
@@ -68,7 +69,7 @@ export function ProjectAbout({ project, children }: { project: Project; children
 
   return (
     <section className="project-about" aria-label="About">
-      <PROJECT_ICON className="project-about-icon" aria-hidden="true" />
+      <ProjectFolder project={project} act={act} iconClassName="project-about-icon" />
       <h1 className="project-about-name-heading">
         <InlineText
           className="inline-text project-about-name"

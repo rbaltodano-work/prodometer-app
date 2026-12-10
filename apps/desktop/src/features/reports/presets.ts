@@ -1,0 +1,40 @@
+// Ready-made ranges for a progress report. Weeks start on Sunday, as the date picker's do.
+// Every range ends no later than today: a report counts what has happened.
+
+import type { IsoDate } from '../../domain/types';
+
+export const RANGE_PRESETS = ['this_week', 'last_week', 'this_month', 'last_month', 'custom'] as const;
+export type RangePreset = (typeof RANGE_PRESETS)[number];
+
+export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
+  this_week: 'This week',
+  last_week: 'Last week',
+  this_month: 'This month',
+  last_month: 'Last month',
+  custom: 'Dates I choose',
+};
+
+function parts(date: IsoDate): [number, number, number] {
+  const [y, m, d] = date.split('-').map(Number);
+  return [y ?? 1970, (m ?? 1) - 1, d ?? 1];
+}
+
+function iso(utcMillis: number): IsoDate {
+  return new Date(utcMillis).toISOString().slice(0, 10);
+}
+
+/** The first and last day of a preset, given today's date in the report's time zone. */
+export function presetRange(preset: Exclude<RangePreset, 'custom'>, today: IsoDate): { start: IsoDate; end: IsoDate } {
+  const [y, m, d] = parts(today);
+  const weekday = new Date(Date.UTC(y, m, d)).getUTCDay();
+  switch (preset) {
+    case 'this_week':
+      return { start: iso(Date.UTC(y, m, d - weekday)), end: today };
+    case 'last_week':
+      return { start: iso(Date.UTC(y, m, d - weekday - 7)), end: iso(Date.UTC(y, m, d - weekday - 1)) };
+    case 'this_month':
+      return { start: iso(Date.UTC(y, m, 1)), end: today };
+    case 'last_month':
+      return { start: iso(Date.UTC(y, m - 1, 1)), end: iso(Date.UTC(y, m, 0)) };
+  }
+}

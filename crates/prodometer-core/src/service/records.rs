@@ -4,10 +4,15 @@
 //! Patches use `Option<T>` for "leave unchanged" and `Option<Option<T>>` where a value
 //! can also be cleared.
 
+use crate::domain::agent::SessionState;
+use crate::domain::attention::AttentionReason;
+use crate::domain::communication::{Channel, CommunicationStatus};
+use crate::domain::context::{ContextCategory, ProposalStatus};
 use crate::domain::progress::{Progress, ProgressMethod};
-use crate::domain::project::ProjectStatus;
+use crate::domain::project::{ProjectColor, ProjectStatus};
 use crate::domain::task::{Priority, TaskStatus};
-use crate::domain::ActorKind;
+use crate::domain::value::{Cadence, Certainty, ValueCategory, ValueSummary};
+use crate::domain::{ActorKind, AgentAccess};
 
 pub type Id = String;
 /// Unix epoch milliseconds, UTC.
@@ -44,6 +49,7 @@ pub struct Project {
     pub target_date: Option<String>,
     pub progress_method: ProgressMethod,
     pub manual_progress_pct: Option<u8>,
+    pub color: ProjectColor,
     pub version: i64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -108,6 +114,7 @@ pub struct ProjectInput {
     pub target_date: Option<String>,
     pub progress_method: Option<String>,
     pub manual_progress_pct: Option<i64>,
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -122,6 +129,7 @@ pub struct ProjectPatch {
     pub target_date: Option<Option<String>>,
     pub progress_method: Option<String>,
     pub manual_progress_pct: Option<Option<i64>>,
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -378,4 +386,438 @@ pub struct Page<T> {
     pub items: Vec<T>,
     /// Pass back to fetch the next page; `None` when there is no more.
     pub next_cursor: Option<String>,
+}
+
+// ---- Communications -------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Communication {
+    pub id: Id,
+    pub project_id: Option<Id>,
+    pub channel: Channel,
+    /// Who it was with, as the person wrote it.
+    pub counterpart: String,
+    pub subject: String,
+    pub body: String,
+    pub occurred_at: Timestamp,
+    pub is_request: bool,
+    pub status: CommunicationStatus,
+    /// Tasks made from it.
+    pub task_ids: Vec<Id>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CommunicationInput {
+    pub project_id: Option<Id>,
+    pub channel: String,
+    pub counterpart: Option<String>,
+    pub subject: String,
+    pub body: Option<String>,
+    /// When it happened; now when absent.
+    pub occurred_at: Option<Timestamp>,
+    pub is_request: bool,
+}
+
+// ---- Business value -------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueEntry {
+    pub id: Id,
+    pub project_id: Id,
+    pub category: ValueCategory,
+    pub certainty: Certainty,
+    pub label: String,
+    /// Minor units (cents). `None` for hours and qualitative entries.
+    pub amount_minor: Option<i64>,
+    pub currency: String,
+    pub hours_hundredths: Option<i64>,
+    pub cadence: Cadence,
+    pub escalation_bps: i32,
+    pub period_start: Option<String>,
+    pub period_end: Option<String>,
+    pub assumptions: String,
+    pub source: String,
+    pub evidence: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ValueEntryInput {
+    pub project_id: Id,
+    pub category: String,
+    pub certainty: String,
+    pub label: String,
+    pub amount_minor: Option<i64>,
+    /// `USD` when absent.
+    pub currency: Option<String>,
+    pub hours_hundredths: Option<i64>,
+    pub cadence: Option<String>,
+    pub escalation_bps: Option<i64>,
+    pub period_start: Option<String>,
+    pub period_end: Option<String>,
+    pub assumptions: Option<String>,
+    pub source: Option<String>,
+    pub evidence: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ValueEntryPatch {
+    pub category: Option<String>,
+    pub certainty: Option<String>,
+    pub label: Option<String>,
+    pub amount_minor: Option<Option<i64>>,
+    pub currency: Option<String>,
+    pub hours_hundredths: Option<Option<i64>>,
+    pub cadence: Option<String>,
+    pub escalation_bps: Option<i64>,
+    pub period_start: Option<Option<String>>,
+    pub period_end: Option<Option<String>>,
+    pub assumptions: Option<String>,
+    pub source: Option<String>,
+    pub evidence: Option<String>,
+}
+
+/// Totals over a period, both ends inclusive, with how many entries went into them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueReport {
+    pub start: String,
+    pub end: String,
+    pub summary: ValueSummary,
+    pub entry_count: usize,
+}
+
+// ---- Agents ---------------------------------------------------------------
+
+/// What an agent has told Prodometer about itself. Everything but `state` is
+/// self-reported; `state` is derived from the report and how long ago it came.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSession {
+    pub id: Id,
+    pub project_id: Id,
+    pub agent_name: String,
+    pub client_name: String,
+    pub repository_id: Option<Id>,
+    pub working_directory: Option<String>,
+    pub branch: Option<String>,
+    pub task_id: Option<Id>,
+    pub task_display_id: Option<String>,
+    pub intended_scope: String,
+    pub state: SessionState,
+    pub status_note: String,
+    /// Declared paths, normalized, forward slashes. `.` is the whole repository.
+    pub scopes: Vec<String>,
+    pub started_at: Timestamp,
+    pub last_seen_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SessionRegistration {
+    pub project_id: Id,
+    pub agent_name: String,
+    pub client_name: Option<String>,
+    pub repository_id: Option<Id>,
+    pub working_directory: Option<String>,
+    pub branch: Option<String>,
+    pub intended_scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SessionReport {
+    /// `idle`, `working`, `blocked`, `awaiting_review` or `completed`.
+    pub status: String,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WorkScopeInput {
+    pub repository_id: Option<Id>,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentCredential {
+    pub id: Id,
+    pub label: String,
+    pub token_hint: String,
+    pub access: AgentAccess,
+    /// `None` means every project in the workspace.
+    pub project_ids: Option<Vec<Id>>,
+    pub created_at: Timestamp,
+    pub last_used_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CredentialInput {
+    pub label: String,
+    /// `read_only` or `standard`.
+    pub access: String,
+    pub project_ids: Option<Vec<Id>>,
+}
+
+/// A new credential and its token. The token is returned here once and never stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuedCredential {
+    pub credential: AgentCredential,
+    pub token: String,
+}
+
+// ---- Context --------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextRecord {
+    pub id: Id,
+    pub project_id: Id,
+    pub category: ContextCategory,
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub content_hash: String,
+    pub created_by: ActorKind,
+    pub version: i64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ContextRecordInput {
+    pub project_id: Id,
+    pub category: String,
+    pub kind: Option<String>,
+    pub title: String,
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ContextRecordPatch {
+    pub title: Option<String>,
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProposalTarget {
+    Record { record_id: Id, title: String },
+    NewRecord { title: String },
+    Document { document_id: Id, path: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextProposal {
+    pub id: Id,
+    pub project_id: Id,
+    pub target: ProposalTarget,
+    pub proposed_content: String,
+    /// What the target contained when the proposal was made.
+    pub base_content: String,
+    /// What the target contains now. Differs from `base_content` when there is a conflict.
+    pub current_content: String,
+    pub has_conflict: bool,
+    pub rationale: String,
+    pub status: ProposalStatus,
+    /// What the agent called itself. Display only.
+    pub proposed_by: String,
+    pub decision_note: Option<String>,
+    pub created_at: Timestamp,
+    pub decided_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProposalTargetInput {
+    /// `base_hash` is the `content_hash` the agent read.
+    Record {
+        record_id: Id,
+        base_hash: String,
+    },
+    NewRecord {
+        title: String,
+        kind: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct ProposalInput {
+    pub project_id: Id,
+    pub target: ProposalTargetInput,
+    pub proposed_content: String,
+    pub rationale: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProposalDecision {
+    Approve,
+    Reject,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DecisionOptions {
+    /// The text to apply instead of the proposed one. Required when the target changed.
+    pub edited_content: Option<String>,
+    pub note: Option<String>,
+}
+
+// ---- Inbox ----------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    pub id: Id,
+    pub kind: String,
+    /// `info`, `attention` or `urgent`.
+    pub severity: String,
+    pub title: String,
+    pub body: String,
+    pub project_id: Option<Id>,
+    pub entity_kind: Option<String>,
+    pub entity_id: Option<Id>,
+    pub is_read: bool,
+    /// `open`, `resolved` or `dismissed`.
+    pub state: String,
+    pub created_at: Timestamp,
+}
+
+// ---- Overview -------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriorityItem {
+    pub task: Task,
+    pub project_name: String,
+    pub score: u32,
+    /// Heaviest first.
+    pub reasons: Vec<AttentionReason>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OverviewAgent {
+    pub session: AgentSession,
+    pub project_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Overview {
+    pub projects: Vec<ProjectSummary>,
+    pub priorities: Vec<PriorityItem>,
+    pub notifications: Vec<Notification>,
+    pub open_notification_count: usize,
+    pub agents: Vec<OverviewAgent>,
+    pub recent_activity: Vec<ActivityEvent>,
+    pub value: ValueSummary,
+}
+
+// ---- Search ---------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchKind {
+    Project,
+    Task,
+    Communication,
+    Context,
+}
+
+impl SearchKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Task => "task",
+            Self::Communication => "communication",
+            Self::Context => "context",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchResult {
+    pub kind: SearchKind,
+    pub id: Id,
+    /// `None` for a communication not filed under a project.
+    pub project_id: Option<Id>,
+    pub project_name: Option<String>,
+    /// A task's `KEY-12` or a project's key; otherwise `None`.
+    pub display_id: Option<String>,
+    pub title: String,
+    /// Where the words were found when that was not the title, else the start of the text.
+    pub excerpt: String,
+}
+
+// ---- Progress reports -----------------------------------------------------
+
+/// What to report on. The adapter converts the chosen dates into `from` and `to` using
+/// the person's time zone; both ends are included.
+#[derive(Debug, Clone, Default)]
+pub struct ReportRequest {
+    pub start: String,
+    pub end: String,
+    pub from: Timestamp,
+    pub to: Timestamp,
+    /// One project, or every project with something to report when `None`.
+    pub project_id: Option<Id>,
+}
+
+/// What the person did between two dates. Only their own actions are counted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgressReport {
+    pub start: String,
+    pub end: String,
+    pub from: Timestamp,
+    /// The end of the span counted: the end of the last day, or now when that is sooner.
+    pub to: Timestamp,
+    pub generated_at: Timestamp,
+    pub projects: Vec<ReportProject>,
+    pub tasks_completed: u32,
+    pub milestones_completed: u32,
+    /// Repositories with at least one task completed in the period.
+    pub repositories_with_work: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportProject {
+    pub id: Id,
+    pub key: String,
+    pub name: String,
+    pub status: ProjectStatus,
+    /// Progress as it stands now, with how it was produced. Not a figure for the period.
+    pub progress: Progress,
+    pub milestones: Vec<ReportMilestone>,
+    /// Every repository of the project, then tasks tied to none when there are any.
+    pub repositories: Vec<ReportRepository>,
+    /// Counts of other work, in `OtherWork::ALL` order, only those above zero.
+    pub other_work: Vec<ReportCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportMilestone {
+    pub id: Id,
+    pub title: String,
+    pub completed_at: Timestamp,
+    /// Reopened since, so it is not complete now.
+    pub reopened: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportRepository {
+    /// `None` for the tasks tied to no repository.
+    pub id: Option<Id>,
+    pub name: Option<String>,
+    pub remote_url: Option<String>,
+    pub tasks: Vec<ReportTask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportTask {
+    pub id: Id,
+    pub display_id: String,
+    pub title: String,
+    pub priority: Priority,
+    /// The last time the person completed it within the period.
+    pub completed_at: Timestamp,
+    /// Moved out of Done since, so it is not done now.
+    pub reopened: bool,
+    pub links: Vec<TaskLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportCount {
+    pub kind: crate::domain::report::OtherWork,
+    pub count: u32,
 }

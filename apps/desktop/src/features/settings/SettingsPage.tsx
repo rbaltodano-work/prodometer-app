@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { navigate } from '../../app/router';
 import { DISPLAY_NAME_MAX, useDisplayName } from '../../app/displayName';
 import { useTheme } from '../../app/theme';
+import { DEFAULT_TIME_ZONE, timeZoneOptions, useTimeZone } from '../../app/timeZone';
 import type { AgentCredential, Id, Workspace } from '../../domain/types';
 import { ErrorNote, Field, Section, fieldError } from '../../ui/components';
 import { formatDateTime, timeAgo } from '../../ui/format';
@@ -21,6 +22,7 @@ export function SettingsPage() {
         <div className="stack" style={{ maxWidth: 820 }}>
           <Workspaces />
           <Appearance />
+          <TimeZone />
           <Section title="Keyboard shortcuts">
             <ShortcutList />
           </Section>
@@ -152,6 +154,23 @@ function Appearance() {
             <ThemeSwitch value={theme} onChange={setTheme} />
           </div>
         </div>
+      </div>
+    </Section>
+  );
+}
+
+function TimeZone() {
+  const [zone, setZone] = useTimeZone();
+  const options = useMemo(() => timeZoneOptions(Date.now()), []);
+  return (
+    <Section title="Time zone">
+      <div className="form">
+        <Field
+          label="Time zone for reports"
+          hint={`Where each day starts and ends in a progress report: from 12:00 AM to midnight. ${zone === DEFAULT_TIME_ZONE ? 'Eastern Time is the default; it moves between EST and EDT with daylight saving time.' : 'Kept in this window only.'}`}
+        >
+          <Select value={zone} options={options} onChange={setZone} aria-label="Time zone for reports" />
+        </Field>
       </div>
     </Section>
   );

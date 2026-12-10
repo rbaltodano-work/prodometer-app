@@ -259,6 +259,33 @@ fn progress_says_how_it_was_produced_and_is_never_task_counts_by_default() {
 }
 
 #[test]
+fn a_project_folder_starts_blue_and_takes_only_a_listed_colour() {
+    use crate::domain::project::ProjectColor;
+    let (ws, _) = workspace();
+    let p = project(&ws, "ATLAS");
+    assert_eq!(p.summary.project.color, ProjectColor::Blue);
+    let id = &p.summary.project.id;
+    let paint = |color: &str| ProjectPatch { color: Some(color.into()), ..Default::default() };
+    let green = ws.update_project(&Actor::Human, id, paint("green"), None).unwrap();
+    assert_eq!(green.summary.project.color, ProjectColor::Green);
+    assert_eq!(ws.get_project(&Actor::Human, id).unwrap().summary.project.color, ProjectColor::Green);
+    let refused = ws.update_project(&Actor::Human, id, paint("#ff0000"), None).unwrap_err();
+    assert_eq!(refused.field(), Some("color"));
+    let made = ws
+        .create_project(
+            &Actor::Human,
+            ProjectInput {
+                name: "X".into(),
+                key: "XX".into(),
+                color: Some("pink".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(made.summary.project.color, ProjectColor::Pink);
+}
+
+#[test]
 fn a_stale_project_update_is_refused() {
     let (ws, _) = workspace();
     let p = project(&ws, "ATLAS");
@@ -796,3 +823,12 @@ fn history_cannot_be_rewritten() {
     let rewrite = ws.conn().execute("UPDATE activity_event SET description = 'something else'", []);
     assert!(rewrite.is_err());
 }
+
+#[path = "tests_records.rs"]
+mod records_tests;
+
+#[path = "tests_agents.rs"]
+mod agents_tests;
+
+#[path = "tests_report.rs"]
+mod report_tests;

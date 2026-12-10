@@ -1,7 +1,7 @@
 // Rules for the in-browser stand-in backend.
 //
 // These are line-for-line ports of crates/prodometer-core/src/domain (date, rank, attention,
-// progress, value, agent, scope). The Rust versions are the real ones; these exist so the
+// progress, value, agent, scope, report). The Rust versions are the real ones; these exist so the
 // stand-in behaves the same way, and so the shared test cases can run before the native
 // toolchain is available. If a rule changes, change the Rust first and port it here.
 
@@ -11,6 +11,7 @@ import type {
   Cadence,
   CurrencySummary,
   IsoDate,
+  OtherWorkKind,
   Priority,
   Progress,
   ProgressMethod,
@@ -466,4 +467,56 @@ export function findOverlaps(scopes: DeclaredScope[]): ScopeOverlap[] {
     }
   });
   return overlaps;
+}
+
+// ---- Progress reports (domain/report.rs) ------------------------------------
+
+export interface ReportPeriod {
+  start: IsoDate;
+  end: IsoDate;
+  from: number;
+  to: number;
+}
+
+/**
+ * Checks a requested period. `from` and `to` are unix milliseconds, both included; `to` is
+ * brought back to `now` when it is later, so a range ending today runs to the minute.
+ */
+export function checkPeriod(start: string, end: string, from: number, to: number, now: number): ReportPeriod | { field: 'start' | 'end'; reason: string } {
+  if (!isValidDate(start)) return { field: 'start', reason: 'Choose a start date.' };
+  if (!isValidDate(end)) return { field: 'end', reason: 'Choose an end date.' };
+  if (end < start) return { field: 'end', reason: 'The end date is before the start date.' };
+  if (from > to) return { field: 'end', reason: 'The end of the range is before its start.' };
+  if (from > now) return { field: 'start', reason: 'The range starts in the future.' };
+  return { start, end, from, to: Math.min(to, now) };
+}
+
+export type Counted = { kind: 'task_completed' } | { kind: 'milestone_completed' } | { kind: 'other'; work: OtherWorkKind };
+
+/**
+ * How an entry of the person's own activity counts in a report, by its type; `null` for
+ * entries a report does not count (status changes, blocking, reopening and the like).
+ */
+export function classifyEvent(eventType: string): Counted | null {
+  switch (eventType) {
+    case 'task.completed':
+    case 'task.approved':
+      return { kind: 'task_completed' };
+    case 'milestone.completed':
+      return { kind: 'milestone_completed' };
+    case 'task.created':
+      return { kind: 'other', work: 'tasks_created' };
+    case 'context.created':
+    case 'context.updated':
+    case 'context.document_added':
+    case 'context.document_saved':
+      return { kind: 'other', work: 'context_edited' };
+    case 'context.proposal_approved':
+    case 'context.proposal_rejected':
+      return { kind: 'other', work: 'proposals_decided' };
+    case 'communication.recorded':
+      return { kind: 'other', work: 'requests_recorded' };
+    default:
+      return null;
+  }
 }

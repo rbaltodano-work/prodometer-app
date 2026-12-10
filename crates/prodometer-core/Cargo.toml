@@ -13,6 +13,8 @@ workspace = true
 # the SQLite version does not depend on the machine. serde and the integrations are
 # added with the adapters that need them.
 [dependencies]
+# Agent tokens. Already in the dependency tree through uuid.
+getrandom = "0.4.4"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 uuid = { version = "1.29.3", default-features = false, features = ["v7", "std"] }
 

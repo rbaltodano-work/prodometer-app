@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROJECT_STATUSES } from '../../domain/types';
 import { ProdometerError } from '../client';
 import { MemoryClient, memoryStore, type KeyValueStore } from './memoryClient';
 
@@ -26,6 +27,18 @@ async function refusal(promise: Promise<unknown>): Promise<ProdometerError> {
   }
   throw new Error('expected the call to be refused');
 }
+
+describe('project order', () => {
+  it('lists projects by stage: active, on hold, maintenance, planning, archived, completed', async () => {
+    const { client } = setup();
+    const stages = ['completed', 'planning', 'archived', 'maintenance', 'on_hold', 'active'] as const;
+    for (const [i, status] of stages.entries()) await client.createProject({ name: `Project ${status}`, key: `P${i}`, status });
+    expect((await client.listProjects({ includeArchived: true })).map((p) => p.project.status)).toEqual([
+      'active', 'on_hold', 'maintenance', 'planning', 'archived', 'completed',
+    ]);
+    expect(PROJECT_STATUSES).toEqual(['active', 'on_hold', 'maintenance', 'planning', 'archived', 'completed']);
+  });
+});
 
 describe('workspaces', () => {
   it('keeps each workspace under its own storage key and shares nothing', async () => {
@@ -101,6 +114,26 @@ describe('projects', () => {
     expect(byMilestones.progress.percent).toBe(25);
     expect(byMilestones.progress.basis).toBe('1 of 2 milestones complete, weighted');
     expect(byMilestones.nextMilestone?.title).toBe('Import');
+  });
+
+  it('starts a folder blue and takes only a listed colour', async () => {
+    const { client, project } = await withProject();
+    expect(project.color).toBe('blue');
+    expect((await client.updateProject(project.id, { color: 'green' })).project.color).toBe('green');
+    expect((await client.getProject(project.id)).project.color).toBe('green');
+    expect((await refusal(client.updateProject(project.id, { color: '#ff0000' as never }))).field).toBe('color');
+    expect((await client.createProject({ name: 'Crew Board', key: 'CREW', color: 'pink' })).project.color).toBe('pink');
+  });
+
+  it('makes projects saved before folder colours existed blue', async () => {
+    const { client, store, project } = await withProject();
+    const key = `prodometer.workspace.v1.${(await client.listWorkspaces()).activeId}`;
+    const saved = JSON.parse(store.getItem(key) ?? '{}') as { projects: Array<Record<string, unknown>> };
+    expect(saved.projects).toHaveLength(1);
+    for (const p of saved.projects) delete p.color;
+    store.setItem(key, JSON.stringify(saved));
+    const reopened = setup(store).client;
+    expect((await reopened.getProject(project.id)).project.color).toBe('blue');
   });
 
   it('refuses a stale update', async () => {
@@ -481,5 +514,91 @@ describe('overview', () => {
     await client.updateProject(project.id, { status: 'archived' });
     const after = await client.getOverview();
     expect([after.projects, after.priorities, after.agents, after.notifications]).toEqual([[], [], [], []]);
+  });
+});
+
+// The same cases as crates/prodometer-core/src/service/tests_report.rs.
+describe('progress report', () => {
+  const HOUR = 3_600_000;
+  const range = (from: number, to: number, projectId: string | null) => ({ start: '2026-12-01', end: '2026-12-07', from, to, projectId });
+
+  it('lists what the person completed, by repository', async () => {
+    const { client, project, advance } = await withProject();
+    const repo = await client.addRepository(project.id, { name: 'atlas-web', remoteUrl: 'https://example.com/atlas/atlas-web.git' });
+    const inRepo = await client.createTask({ projectId: project.id, title: 'Badge reader screen', repositoryId: repo.id });
+    const loose = await client.createTask({ projectId: project.id, title: 'Write the hand-over note' });
+    const reopened = await client.createTask({ projectId: project.id, title: 'Fix the export' });
+    const deleted = await client.createTask({ projectId: project.id, title: 'Throwaway' });
+    const before = await client.createTask({ projectId: project.id, title: 'Done before the range' });
+    await client.moveTask(before.id, { status: 'done' });
+
+    const from = advance(HOUR);
+    await client.linkCommit(inRepo.id, 'abc1234', 'Add the screen');
+    for (const task of [inRepo, loose, reopened, deleted]) {
+      await client.moveTask(task.id, { status: 'done' });
+      advance(1_000);
+    }
+    await client.moveTask(reopened.id, { status: 'todo' });
+    await client.deleteTask(deleted.id);
+
+    const report = await client.progressReport(range(from, from + 30 * 24 * HOUR, project.id));
+    expect(report.to).toBe(from + 4_000);
+    expect(report.start).toBe('2026-12-01');
+    expect(report.tasksCompleted).toBe(3);
+    expect(report.repositoriesWithWork).toBe(1);
+    const [only] = report.projects;
+    expect(only?.repositories.map((r) => r.name)).toEqual(['atlas-web', null]);
+    expect(only?.repositories[0]?.tasks.map((t) => [t.title, t.links.length])).toEqual([['Badge reader screen', 1]]);
+    expect(only?.repositories[1]?.tasks.map((t) => [t.title, t.reopened])).toEqual([
+      ['Write the hand-over note', false],
+      ['Fix the export', true],
+    ]);
+    expect(only?.otherWork.find((c) => c.kind === 'tasks_created')).toBeUndefined();
+  });
+
+  it('counts milestones and other work, and leaves agents out', async () => {
+    const { client, project, advance } = await withProject();
+    const from = advance(0);
+    const milestone = await client.addMilestone(project.id, { title: 'Pilot' });
+    await client.setMilestoneCompleted(milestone.id, true);
+    const kept = await client.createTask({ projectId: project.id, title: 'Kept' });
+    const removed = await client.createTask({ projectId: project.id, title: 'Removed' });
+    await client.deleteTask(removed.id);
+    const session = client.dev.registerSession({ projectId: project.id, agentName: 'builder' });
+    client.dev.claimTask(kept.id, session);
+    const to = advance(1_000);
+
+    const report = await client.progressReport(range(from, to, project.id));
+    const [only] = report.projects;
+    expect(only?.milestones.map((m) => m.title)).toEqual(['Pilot']);
+    expect(report.milestonesCompleted).toBe(1);
+    expect(only?.otherWork).toEqual([{ kind: 'tasks_created', count: 1 }]);
+  });
+
+  it('on every project, skips empty ones and keeps archived ones', async () => {
+    const { client, advance } = setup();
+    const busy = (await client.createProject({ name: 'Project ATLAS', key: 'ATLAS' })).project;
+    const archived = (await client.createProject({ name: 'Project BORA', key: 'BORA' })).project;
+    const quiet = (await client.createProject({ name: 'Project CIRRUS', key: 'CIRRUS' })).project;
+    const from = advance(HOUR);
+    for (const p of [busy, archived]) {
+      const task = await client.createTask({ projectId: p.id, title: 'Something' });
+      await client.moveTask(task.id, { status: 'done' });
+    }
+    await client.updateProject(archived.id, { status: 'archived' });
+
+    const report = await client.progressReport(range(from, advance(0), null));
+    expect(report.projects.map((p) => p.id)).toEqual([busy.id, archived.id]);
+    expect(report.projects.map((p) => p.id)).not.toContain(quiet.id);
+    expect(report.tasksCompleted).toBe(2);
+  });
+
+  it('refuses bad ranges and unknown projects', async () => {
+    const { client } = setup();
+    const now = START;
+    const backwards = await refusal(client.progressReport({ ...range(now, now, null), end: '2026-11-30' }));
+    expect([backwards.code, backwards.field]).toEqual(['invalid_input', 'end']);
+    expect((await refusal(client.progressReport(range(now + 1, now + 2, null)))).field).toBe('start');
+    expect((await refusal(client.progressReport(range(now, now, 'nope')))).code).toBe('not_found');
   });
 });

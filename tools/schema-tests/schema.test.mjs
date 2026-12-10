@@ -114,6 +114,27 @@ test('project fields are validated', () => {
   project(db, { target_date: '2027-03-01', manual_progress_pct: 40 });
 });
 
+test('a project folder colour is one of the listed names, blue when not given', () => {
+  const db = workspaceDb();
+  const plain = project(db);
+  assert.equal(db.prepare('SELECT color FROM project WHERE id = ?').get(plain.id).color, 'blue');
+  project(db, { color: 'teal' });
+  rejects(() => project(db, { color: 'Blue' }), /CHECK/);
+  rejects(() => project(db, { color: '#84aefa' }), /CHECK/);
+  rejects(() => project(db, { color: null }), /NOT NULL/);
+  rejects(() => db.prepare("UPDATE project SET color = 'magenta' WHERE id = ?").run(plain.id), /CHECK/);
+});
+
+test('projects made before folder colours existed become blue', () => {
+  const db = open();
+  const [first] = listMigrations(migrationsDir('workspace'));
+  db.exec(first.sql);
+  db.exec(`PRAGMA user_version = ${first.number}`);
+  const old = project(db);
+  migrate(db, migrationsDir('workspace'));
+  assert.equal(db.prepare('SELECT color FROM project WHERE id = ?').get(old.id).color, 'blue');
+});
+
 test('foreign keys are enforced', () => {
   const db = workspaceDb();
   rejects(

@@ -7,9 +7,11 @@ import { useAct, useLoad } from '../../app/client';
 import type { ProjectDetail, Repository, RepositoryStatus } from '../../domain/types';
 import { ErrorNote, Field, Section, fieldError } from '../../ui/components';
 import { plural, timeAgo } from '../../ui/format';
-import { BRANCH_ICON, REFRESH_ICON, REPOSITORY_ICON } from '../../ui/icons';
+import { parseGitHubLink } from '../../ui/githubLink';
+import { BRANCH_ICON, BROWSE_ICON, REFRESH_ICON, REPOSITORY_ICON } from '../../ui/icons';
 import { Ticker } from '../../ui/Ticker';
 import { CommitHistory } from './CommitHistory';
+import { RepositoryDiffView } from './RepositoryDiff';
 
 /** A short label and badge class for what Git found. */
 export function statusBadge(status: RepositoryStatus | undefined): { label: string; className: string } {
@@ -67,9 +69,11 @@ function upstreamText(status: RepositoryStatus): string {
   return `${parts.join(' · ')} (as of your last fetch)`;
 }
 
-function RepositoryItem({ repository, status, onUnlink }: { repository: Repository; status: RepositoryStatus | undefined; onUnlink: () => void }) {
+function RepositoryItem({ repository, status, canDiff, onUnlink }: { repository: Repository; status: RepositoryStatus | undefined; canDiff: boolean; onUnlink: () => void }) {
   const badge = statusBadge(status);
   const read = status?.state === 'ok' ? status : null;
+  const [comparing, setComparing] = useState(false);
+  const upstream = read?.upstream ?? null;
   const remote = repository.remoteUrl ?? read?.remoteUrl ?? null;
   return (
     <li className="repo" aria-label={repository.name}>
@@ -118,6 +122,17 @@ function RepositoryItem({ repository, status, onUnlink }: { repository: Reposito
         <div className={status.state === 'no_folder' ? 'note' : 'note note-attention'}>{status.message}</div>
       ) : null}
 
+      {canDiff && upstream ? (
+        <div className="stack">
+          <div>
+            <button className="button button-quiet button-small" type="button" aria-expanded={comparing} onClick={() => setComparing((v) => !v)}>
+              {comparing ? 'Hide changes' : `Show changes against ${upstream.name}`}
+            </button>
+          </div>
+          {comparing ? <RepositoryDiffView repositoryId={repository.id} /> : null}
+        </div>
+      ) : null}
+
       {read ? (
         read.recentCommits.length === 0 ? (
           <div className="faint">No commits yet.</div>
@@ -143,8 +158,15 @@ export function useRepositoryStatuses(detail: ProjectDetail) {
   return useLoad(['repositoryStatus', detail.project.id, ids], (c) => Promise.all(ids.map((id) => c.repositoryStatus(id))), { enabled: ids.length > 0, keepPrevious: true });
 }
 
+/** The last part of a folder path: C:\work\atlas-web gives atlas-web. */
+export function folderName(path: string): string {
+  return path.split(/[\\/]+/).filter(Boolean).pop() ?? '';
+}
+
 export function RepositoriesTab({ detail }: { detail: ProjectDetail }) {
   const act = useAct();
+  // The folder window has its own state so that its problems do not read as the form's.
+  const picker = useAct();
   const capabilities = useLoad(['capabilities'], (c) => c.capabilities());
   const ids = detail.repositories.map((r) => r.id);
   const statuses = useRepositoryStatuses(detail);
@@ -152,14 +174,47 @@ export function RepositoriesTab({ detail }: { detail: ProjectDetail }) {
   const [role, setRole] = useState('');
   const [localPath, setLocalPath] = useState('');
   const [remoteUrl, setRemoteUrl] = useState('');
+  /** The name last filled in from a pasted link, so a newer paste may replace it but a typed name is kept. */
+  const [autoName, setAutoName] = useState<string | null>(null);
 
   const byId = new Map((statuses.data ?? []).map((s) => [s.repositoryId, s]));
   const checkedAt = statuses.data?.[0]?.checkedAt;
   const canReadGit = capabilities.data?.localGit ?? false;
+  const canBrowse = capabilities.data?.folderPicker ?? false;
+
+  /** Opens the computer's folder window; a cancelled window changes nothing. The name is filled in from the folder only when it is still empty. */
+  function browse() {
+    void picker.run(
+      (c) => c.pickFolder(localPath.trim() || undefined),
+      (chosen) => {
+        if (chosen === null) return;
+        setLocalPath(chosen);
+        setName((current) => (current.trim() === '' ? folderName(chosen) : current));
+      },
+    );
+  }
+
+  /** A pasted GitHub address names the repository: the name fills in, unless the person has typed one. */
+  function changeRemote(value: string) {
+    setRemoteUrl(value);
+    const link = parseGitHubLink(value);
+    if (link) setName((current) => (current.trim() === '' || current === autoName ? link.repo : current));
+    setAutoName(link?.repo ?? null);
+  }
+
+  /** Once the person leaves the field, any GitHub address is tidied to https://github.com/owner/repo. */
+  function tidyRemote() {
+    const link = parseGitHubLink(remoteUrl);
+    if (link) setRemoteUrl(link.url);
+  }
 
   function add(event: FormEvent) {
     event.preventDefault();
-    void act.run((c) => c.addRepository(detail.project.id, { name, role, localPath: localPath || null, remoteUrl: remoteUrl || null }), () => {
+    const link = parseGitHubLink(remoteUrl);
+    const remote = link?.url ?? remoteUrl.trim();
+    const linkName = name.trim() || link?.repo || (localPath.trim() ? folderName(localPath) : '');
+    void act.run((c) => c.addRepository(detail.project.id, { name: linkName, role, localPath: localPath.trim() || null, remoteUrl: remote || null }), () => {
+      setAutoName(null);
       setName('');
       setRole('');
       setLocalPath('');
@@ -205,7 +260,7 @@ export function RepositoriesTab({ detail }: { detail: ProjectDetail }) {
           {detail.repositories.length > 0 ? (
             <ul className="repos">
               {detail.repositories.map((repository) => (
-                <RepositoryItem key={repository.id} repository={repository} status={byId.get(repository.id)} onUnlink={() => void act.run((c) => c.removeRepository(repository.id))} />
+                <RepositoryItem key={repository.id} repository={repository} status={byId.get(repository.id)} canDiff={capabilities.data?.repositoryDiff ?? false} onUnlink={() => void act.run((c) => c.removeRepository(repository.id))} />
               ))}
             </ul>
           ) : null}
@@ -214,22 +269,32 @@ export function RepositoriesTab({ detail }: { detail: ProjectDetail }) {
         <div className="repos-side">
           <Section title="Link a repository">
             <form className="form" onSubmit={add}>
+              <Field label="GitHub link" hint="Paste a link and the name fills in. Add a folder as well to see its changes." error={fieldError(act.error, 'remoteUrl')}>
+                <input className="input mono" value={remoteUrl} onChange={(e) => changeRemote(e.target.value)} onBlur={tidyRemote} placeholder="https://github.com/owner/repo" />
+              </Field>
               <div className="form-row">
-                <Field label="Name" error={fieldError(act.error, 'name')}>
-                  <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+                <Field label="Name" hint="Taken from the link or folder when left empty." error={fieldError(act.error, 'name')}>
+                  <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
                 </Field>
                 <Field label="Role" hint="Such as Frontend or Data import.">
                   <input className="input" value={role} onChange={(e) => setRole(e.target.value)} />
                 </Field>
               </div>
               <div className="form-row">
-                <Field label="Folder on this computer" hint="The full path, such as C:\work\atlas." error={fieldError(act.error, 'localPath')}>
-                  <input className="input mono" value={localPath} onChange={(e) => setLocalPath(e.target.value)} />
-                </Field>
-                <Field label="Remote address" hint="Give a folder, a remote address, or both." error={fieldError(act.error, 'remoteUrl')}>
-                  <input className="input mono" value={remoteUrl} onChange={(e) => setRemoteUrl(e.target.value)} />
+                <Field label="Folder on this computer" hint={canBrowse ? 'Choose it with Browse, or type the full path. Give a folder, a link, or both.' : 'The full path, such as C:\\work\\atlas. Give a folder, a link, or both.'} error={fieldError(act.error, 'localPath')}>
+                  <span className="inline-form">
+                    <input className="input mono" value={localPath} onChange={(e) => setLocalPath(e.target.value)} />
+                    {canBrowse ? (
+                      <button className="button button-quiet" type="button" onClick={browse} disabled={picker.busy} title="Choose the folder in a window">
+                        <BROWSE_ICON className="icon-sm" aria-hidden="true" />
+                        {picker.busy ? 'Choosing…' : 'Browse…'}
+                      </button>
+                    ) : null}
+                  </span>
                 </Field>
               </div>
+              {picker.busy ? <div className="note">A folder window is open. If it is not in front, click &ldquo;Choose the folder to link&rdquo; on the taskbar.</div> : null}
+              <ErrorNote error={picker.error} />
               <ErrorNote error={act.error} fields={['name', 'localPath', 'remoteUrl']} />
               <div>
                 <button className="button" type="submit" disabled={act.busy}>

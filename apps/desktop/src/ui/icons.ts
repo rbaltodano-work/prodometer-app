@@ -33,6 +33,7 @@ import {
   FileText,
   Flag,
   FolderGit2,
+  FolderOpen,
   Gauge,
   GitBranch,
   GitCommitHorizontal,
@@ -164,6 +165,8 @@ export const PULL_REQUEST_ICON = GitPullRequest;
 export const GITHUB_ICON = Github;
 export const BRANCH_ICON = GitBranch;
 export const REFRESH_ICON = RefreshCw;
+/** "Browse…": choose a folder in the computer's own window. */
+export const BROWSE_ICON = FolderOpen;
 
 /** A web address in written text, by what it points at (see linkKind.ts). */
 export const LINK_KIND_ICON: Record<LinkKind, LucideIcon> = {

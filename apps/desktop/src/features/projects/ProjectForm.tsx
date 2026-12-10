@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useAct } from '../../app/client';
-import { PRIORITIES, PROJECT_STATUSES, type Priority, type Project, type ProjectDetail, type ProjectStatus } from '../../domain/types';
+import { useAct, useLoad } from '../../app/client';
+import { useStageOrder } from '../../app/stageOrder';
+import { PRIORITIES, type Priority, type Project, type ProjectDetail, type ProjectStatus } from '../../domain/types';
 import { Dialog, ErrorNote, Field, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL } from '../../ui/format';
 import { Select } from '../../ui/Select';
@@ -19,6 +20,9 @@ export function suggestKey(name: string): string {
 
 export function ProjectDialog({ project, onClose, onSaved }: { project?: Project; onClose: () => void; onSaved?: (saved: ProjectDetail) => void }) {
   const act = useAct();
+  // The status drop-down lists the stages in the order the person has them on the Projects page.
+  const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
+  const [stageOrder] = useStageOrder(workspaces.data?.activeId);
   const [name, setName] = useState(project?.name ?? '');
   const [key, setKey] = useState(project?.key ?? '');
   const [keyTouched, setKeyTouched] = useState(Boolean(project));
@@ -68,7 +72,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
         </Field>
         <div className="form-row">
           <Field label="Status">
-            <Select value={status} options={enumOptions(PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_ICON)} onChange={setStatus} />
+            <Select value={status} options={enumOptions(stageOrder, PROJECT_STATUS_LABEL, PROJECT_STATUS_ICON)} onChange={setStatus} />
           </Field>
           <Field label="Priority">
             <Select value={priority} options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)} onChange={setPriority} />

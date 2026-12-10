@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClientProvider, useLoad } from '../../app/client';
 import type { Id, RepositoryCommit } from '../../domain/types';
+import { folderDiff, type DiffReader } from '../../services/memory/diffReader';
+import type { FolderPicker } from '../../services/memory/folderPicker';
 import { folderStatus, type GitReader } from '../../services/memory/gitReader';
 import { MemoryClient } from '../../services/memory/memoryClient';
 import { RepositoriesTab } from './RepositoriesTab';
@@ -57,8 +59,8 @@ function Tab({ projectId }: { projectId: Id }) {
   return detail.data ? <RepositoriesTab detail={detail.data} /> : null;
 }
 
-async function renderTab(git: GitReader | null, links: { name: string; localPath: string }[] = []) {
-  const client = new MemoryClient({ git });
+async function renderTab(git: GitReader | null, links: { name: string; localPath: string }[] = [], folders: FolderPicker | null = null, diffs: DiffReader | null = null) {
+  const client = new MemoryClient({ git, folders, diffs });
   const { project } = await client.createProject({ name: 'Parcel Atlas', key: 'ATLAS' });
   for (const link of links) await client.addRepository(project.id, link);
   render(
@@ -76,7 +78,7 @@ describe('repositories tab', () => {
     const user = userEvent.setup();
     await renderTab(reader);
 
-    await user.type(await screen.findByLabelText('Name'), 'web');
+    await user.type(await screen.findByLabelText(/^Name/), 'web');
     await user.type(screen.getByLabelText(/^Folder on this computer/), '/work/atlas-web');
     await user.click(screen.getByRole('button', { name: 'Link repository' }));
 
@@ -170,5 +172,96 @@ describe('repositories tab', () => {
     expect(within(item).getByText('/work/atlas-web')).toBeTruthy();
     await within(item).findByText('Not read');
     expect(screen.queryByRole('button', { name: /Read again/ })).toBeNull();
+  });
+
+  it('shows the branch and staged changes against the upstream branch, one file at a time', async () => {
+    const user = userEvent.setup();
+    const diffs: DiffReader = {
+      diff: async () =>
+        folderDiff({
+          state: 'ok', checkedAt: NOW, base: 'origin/feature/parcels', baseHash: 'c'.repeat(40), fetchedAt: NOW - 3 * 3_600_000, unstaged: 2, untracked: 1,
+          files: [
+            {
+              path: 'src/legend.ts', oldPath: null, change: 'modified', binary: false, insertions: 1, deletions: 1, truncated: false,
+              hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
+                { kind: 'context', text: 'export const legend = {', oldLine: 1, newLine: 1 },
+                { kind: 'removed', text: '  title: "Parcels",', oldLine: 2, newLine: null },
+                { kind: 'added', text: '  title: "Parcel outlines",', oldLine: null, newLine: 2 },
+              ] }],
+            },
+            { path: 'map.png', oldPath: null, change: 'added', binary: true, insertions: 0, deletions: 0, truncated: false, hunks: [] },
+          ],
+        }),
+    };
+    await renderTab(reader, [{ name: 'web', localPath: '/work/atlas-web' }], null, diffs);
+    const item = await screen.findByRole('listitem', { name: 'web' });
+    const show = await within(item).findByRole('button', { name: 'Show changes against origin/feature/parcels' });
+    expect(show.getAttribute('aria-expanded')).toBe('false');
+    await user.click(show);
+
+    const diff = await within(item).findByLabelText('Changes against origin/feature/parcels');
+    expect(diff.textContent).toMatch(/as of your last fetch, 3 h ago/);
+    expect(diff.textContent).toMatch(/Not included: 2 changed files not staged and 1 new file Git does not track/);
+    expect(diff.textContent).toMatch(/2 files/);
+    // A file's lines are drawn only once it is opened.
+    expect(within(diff).queryByText('title: "Parcel outlines",', { exact: false })).toBeNull();
+    await user.click(within(diff).getByText('src/legend.ts'));
+    expect(await within(diff).findByText('title: "Parcel outlines",', { exact: false })).toBeTruthy();
+    await user.click(within(diff).getByText('map.png'));
+    expect(await within(diff).findByText(/binary file\. Its contents are not shown/i)).toBeTruthy();
+
+    await user.click(within(item).getByRole('button', { name: 'Hide changes' }));
+    expect(within(item).queryByLabelText('Changes against origin/feature/parcels')).toBeNull();
+  });
+
+  it('offers no comparison without a diff reader or an upstream branch', async () => {
+    await renderTab(reader, [{ name: 'web', localPath: '/work/atlas-web' }]);
+    const item = await screen.findByRole('listitem', { name: 'web' });
+    await within(item).findByText('feature/parcels');
+    expect(within(item).queryByRole('button', { name: /Show changes/ })).toBeNull();
+  });
+
+  it('links from a pasted GitHub address alone: the name fills in and the address is tidied', async () => {
+    const user = userEvent.setup();
+    await renderTab(null);
+    const link = await screen.findByLabelText(/^GitHub link/);
+    await user.click(link);
+    await user.paste('https://github.com/example-org/atlas-web.git');
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('atlas-web');
+    await user.tab();
+    expect((link as HTMLInputElement).value).toBe('https://github.com/example-org/atlas-web');
+
+    await user.click(screen.getByRole('button', { name: 'Link repository' }));
+    const item = await screen.findByRole('listitem', { name: 'atlas-web' });
+    expect(within(item).getByText('https://github.com/example-org/atlas-web')).toBeTruthy();
+  });
+
+  it('keeps a name the person typed when a link is pasted', async () => {
+    const user = userEvent.setup();
+    await renderTab(null);
+    await user.type(await screen.findByLabelText(/^Name/), 'Web app');
+    await user.click(screen.getByLabelText(/^GitHub link/));
+    await user.paste('git@github.com:example-org/atlas-web.git');
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('Web app');
+  });
+
+  it('has no Browse button without a folder window, and fills the folder and name from one when there is', async () => {
+    await renderTab(null);
+    await screen.findByLabelText(/^Folder on this computer/);
+    expect(screen.queryByRole('button', { name: /Browse/ })).toBeNull();
+    cleanup();
+
+    const user = userEvent.setup();
+    const starts: (string | undefined)[] = [];
+    const answers: (string | null)[] = [null, 'C:\\work\\atlas-web'];
+    await renderTab(null, [], { pick: async (start) => (starts.push(start), answers.shift() ?? null) });
+    const browse = await screen.findByRole('button', { name: /Browse/ });
+    await user.click(browse);
+    await waitFor(() => expect(starts).toEqual([undefined]));
+    expect((screen.getByLabelText(/^Folder on this computer/) as HTMLInputElement).value).toBe(''); // cancelled: nothing changes
+
+    await user.click(browse);
+    await waitFor(() => expect((screen.getByLabelText(/^Folder on this computer/) as HTMLInputElement).value).toBe('C:\\work\\atlas-web'));
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('atlas-web');
   });
 });

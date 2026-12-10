@@ -188,6 +188,7 @@ dependencies = [
 name = "prodometer-core"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "rusqlite",
  "tempfile",
  "uuid",

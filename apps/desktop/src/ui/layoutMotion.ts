@@ -56,6 +56,8 @@ const CONTAINERS = [
   '.due-cards',
   '.project-cards',
   '.project-card',
+  // Stage sections on the Projects page, which slide aside as one is dragged
+  '.stage-list',
   '.table tbody',
   // Forms
   '.form',

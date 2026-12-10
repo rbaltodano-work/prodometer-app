@@ -17,9 +17,10 @@ pub enum ProjectStatus {
 }
 
 impl ProjectStatus {
-    /// The order projects are listed in: work in motion first, archived last.
+    /// The order projects are listed in, and the order the status drop-down shows:
+    /// active, on hold, maintenance, planning, archived, completed.
     pub const ALL: [ProjectStatus; 6] =
-        [Self::Active, Self::Planning, Self::OnHold, Self::Maintenance, Self::Completed, Self::Archived];
+        [Self::Active, Self::OnHold, Self::Maintenance, Self::Planning, Self::Archived, Self::Completed];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -53,6 +54,55 @@ impl ProjectStatus {
     }
 }
 
+/// The colour of a project's folder icon. Stored by name; the interface draws each name
+/// with its own token (`--project-color-<name>` in `styles/tokens.css`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ProjectColor {
+    #[default]
+    Blue,
+    Teal,
+    Green,
+    Yellow,
+    Orange,
+    Red,
+    Pink,
+    Purple,
+    Grey,
+}
+
+impl ProjectColor {
+    /// The order the picker shows them in.
+    pub const ALL: [ProjectColor; 9] = [
+        Self::Blue,
+        Self::Teal,
+        Self::Green,
+        Self::Yellow,
+        Self::Orange,
+        Self::Red,
+        Self::Pink,
+        Self::Purple,
+        Self::Grey,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Blue => "blue",
+            Self::Teal => "teal",
+            Self::Green => "green",
+            Self::Yellow => "yellow",
+            Self::Orange => "orange",
+            Self::Red => "red",
+            Self::Pink => "pink",
+            Self::Purple => "purple",
+            Self::Grey => "grey",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.as_str() == text)
+    }
+}
+
 /// Creating, changing or deleting a project, a repository association or a milestone.
 pub fn check_manage(actor: &Actor) -> Result<(), RuleViolation> {
     actor.require_human("changing projects, repositories or milestones")
@@ -77,8 +127,20 @@ mod tests {
         for status in ProjectStatus::ALL {
             assert_eq!(ProjectStatus::parse(status.as_str()), Some(status));
         }
+        let listed: Vec<_> = ProjectStatus::ALL.iter().map(|s| s.as_str()).collect();
+        assert_eq!(listed, ["active", "on_hold", "maintenance", "planning", "archived", "completed"]);
         assert!(ProjectStatus::Active.list_order() < ProjectStatus::Planning.list_order());
-        assert!(ProjectStatus::Completed.list_order() < ProjectStatus::Archived.list_order());
+        assert!(ProjectStatus::Archived.list_order() < ProjectStatus::Completed.list_order());
+    }
+
+    #[test]
+    fn colour_names_round_trip_and_blue_is_the_default() {
+        for color in ProjectColor::ALL {
+            assert_eq!(ProjectColor::parse(color.as_str()), Some(color));
+        }
+        assert_eq!(ProjectColor::default(), ProjectColor::Blue);
+        assert_eq!(ProjectColor::parse("Blue"), None);
+        assert_eq!(ProjectColor::parse("#84aefa"), None);
     }
 
     #[test]

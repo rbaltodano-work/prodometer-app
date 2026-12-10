@@ -1,25 +1,34 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { useLoad } from '../../app/client';
+import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
-import { PROJECT_STATUSES, type ProjectSummary } from '../../domain/types';
+import { placeShown, useStageOrder } from '../../app/stageOrder';
+import type { ProjectStatus, ProjectSummary } from '../../domain/types';
 import { EmptyPage, ErrorNote, Loading, ProgressBar, ProjectStatusBadge } from '../../ui/components';
-import { formatDate, timeAgo } from '../../ui/format';
-import { PROJECT_ICON } from '../../ui/icons';
+import { PROJECT_STATUS_LABEL, formatDate, timeAgo } from '../../ui/format';
+import { ReorderList } from '../../ui/ReorderList';
 import { StatusDots, projectStatusDots } from '../../ui/StatusDots';
 import { CountOf, Ticker } from '../../ui/Ticker';
 import { ProjectDialog } from './ProjectForm';
+import { ProjectFolder } from './ProjectFolder';
 
-/** Projects as cards, each one a link to its project, with a large folder icon; on the Projects page and the Overview. */
-export function ProjectCards({ projects }: { projects: ProjectSummary[] }) {
+/**
+ * Projects as cards, each one a link to its project, with a large folder icon; on the
+ * Projects page and the Overview. The name is the link and covers the whole card (app.css),
+ * so the folder can be a button of its own above it: it picks the folder's colour.
+ */
+export function ProjectCards({ projects, label }: { projects: ProjectSummary[]; label?: string }) {
+  const act = useAct();
   return (
-    <ul className="project-cards">
+    <>
+    <ErrorNote error={act.error} />
+    <ul className="project-cards" aria-label={label}>
       {projects.map((summary, index) => (
         // --i is the card's place, which its entrance on the Projects page is timed from (base.css).
         <li key={summary.project.id} style={{ '--i': index } as CSSProperties}>
-          <a className="project-card" href={href(`/projects/${summary.project.id}`)}>
+          <div className="project-card">
             <div className="project-card-head">
               <span className="project-card-folder">
-                <PROJECT_ICON className="project-card-icon" aria-hidden="true" />
+                <ProjectFolder project={summary.project} act={act} iconClassName="project-card-icon" />
                 <StatusDots dots={projectStatusDots(summary)} className="project-card-dots" />
               </span>
               <div className="project-card-badges">
@@ -27,7 +36,11 @@ export function ProjectCards({ projects }: { projects: ProjectSummary[] }) {
               </div>
             </div>
             <div className="row-link-text">
-              <div className="row-title">{summary.project.name}</div>
+              <div className="row-title">
+                <a className="project-card-link" href={href(`/projects/${summary.project.id}`)}>
+                  {summary.project.name}
+                </a>
+              </div>
               <div className="row-sub">{summary.project.description || <span className="mono">{summary.project.key}</span>}</div>
             </div>
             <ProgressBar progress={summary.progress} />
@@ -58,10 +71,11 @@ export function ProjectCards({ projects }: { projects: ProjectSummary[] }) {
               </span>
               <span className="faint">{summary.lastActivityAt ? timeAgo(summary.lastActivityAt) : 'Nothing yet'}</span>
             </div>
-          </a>
+          </div>
         </li>
       ))}
     </ul>
+    </>
   );
 }
 
@@ -79,10 +93,61 @@ export function FirstProject({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-/** Orders projects by stage, in the order of PROJECT_STATUSES (planning first, archived last). The sort is stable, so the incoming order holds within a status. */
-export function byStatus(projects: ProjectSummary[]): ProjectSummary[] {
-  const rank = (s: ProjectSummary) => PROJECT_STATUSES.indexOf(s.project.status);
-  return [...projects].sort((a, b) => rank(a) - rank(b));
+export interface StageSection {
+  status: ProjectStatus;
+  projects: ProjectSummary[];
+}
+
+/** The projects split by stage, the stages in `order`. A stage with no projects has no section. The incoming order holds within a stage. */
+export function groupByStage(projects: readonly ProjectSummary[], order: readonly ProjectStatus[]): StageSection[] {
+  return order
+    .map((status) => ({ status, projects: projects.filter((summary) => summary.project.status === status) }))
+    .filter((section) => section.projects.length > 0);
+}
+
+/**
+ * The projects in one section per stage, each headed by its name over a line. The name is the
+ * handle: drag it, or press Alt+↑ / Alt+↓ on it, to put the stage elsewhere. The order is the
+ * person's own (app/stageOrder.ts), and the status drop-down in the project form follows it.
+ */
+function ProjectStages({ projects }: { projects: ProjectSummary[] }) {
+  const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
+  const [order, saveOrder] = useStageOrder(workspaces.data?.activeId);
+  const sections = useMemo(() => groupByStage(projects, order), [projects, order]);
+  return (
+    <ReorderList
+      className="stage-list"
+      aria-label="Project stages"
+      items={sections}
+      idOf={(section) => section.status}
+      nameOf={(section) => PROJECT_STATUS_LABEL[section.status]}
+      // Only the stages shown can be moved; the others stay where they were (placeShown).
+      onReorder={(ids, moved) => saveOrder(placeShown(order, ids as ProjectStatus[], moved as ProjectStatus))}
+      itemProps={() => ({ className: 'stage' })}
+      renderItem={(section, handle) => (
+        <>
+          <h2 className="stage-head">
+            <button type="button" className="stage-name" title="Drag to move this stage, or press Alt+↑ or Alt+↓" {...handle}>
+              {PROJECT_STATUS_LABEL[section.status]}
+            </button>
+            <span className="stage-count faint">{section.projects.length}</span>
+          </h2>
+          <ProjectCards projects={section.projects} label={PROJECT_STATUS_LABEL[section.status]} />
+        </>
+      )}
+      // The whole section is picked up, cards and all, and the others slide aside for it.
+      carry="item"
+      renderOverlay={(section) => (
+        <div className="stage-carried" inert aria-hidden="true">
+          <div className="stage-head">
+            <span className="stage-name">{PROJECT_STATUS_LABEL[section.status]}</span>
+            <span className="stage-count faint">{section.projects.length}</span>
+          </div>
+          <ProjectCards projects={section.projects} />
+        </div>
+      )}
+    />
+  );
 }
 
 export function ProjectsPage() {
@@ -90,7 +155,6 @@ export function ProjectsPage() {
   const [creating, setCreating] = useState(false);
   const projects = useLoad(['projects', showArchived ? 'all' : 'active'], (c) => c.listProjects({ includeArchived: showArchived }));
   const count = projects.data?.length ?? 0;
-  const sorted = useMemo(() => byStatus(projects.data ?? []), [projects.data]);
 
   return (
     <>
@@ -111,7 +175,7 @@ export function ProjectsPage() {
         <ErrorNote error={projects.error} />
         {projects.isPending ? <Loading what="projects" /> : null}
         {projects.data && count === 0 ? <FirstProject onCreate={() => setCreating(true)} /> : null}
-        {count > 0 ? <ProjectCards projects={sorted} /> : null}
+        {projects.data && count > 0 ? <ProjectStages projects={projects.data} /> : null}
       </div>
       {creating ? <ProjectDialog onClose={() => setCreating(false)} onSaved={(saved) => navigate(`/projects/${saved.project.id}`)} /> : null}
     </>

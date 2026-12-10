@@ -13,7 +13,7 @@ use crate::domain::agent::{derive_state, ReportedStatus, DEFAULT_STALE_AFTER_MIL
 use crate::domain::date::Date;
 use crate::domain::input;
 use crate::domain::progress::{self, MilestoneFact, ProgressInputs, ProgressMethod};
-use crate::domain::project::{self as rules, ProjectStatus};
+use crate::domain::project::{self as rules, ProjectColor, ProjectStatus};
 use crate::domain::task::Priority;
 use crate::domain::Actor;
 
@@ -58,7 +58,7 @@ impl WorkspaceService {
         load_project(conn, id)?.ok_or_else(|| ServiceError::not_found("Project not found."))
     }
 
-    fn summary(&self, conn: &Connection, project: Project) -> ServiceResult<ProjectSummary> {
+    pub(super) fn summary(&self, conn: &Connection, project: Project) -> ServiceResult<ProjectSummary> {
         // Overdue is judged against today's UTC date: the core has no time zone of its own.
         // A clock outside the supported dates gives NULL, and then nothing counts as overdue.
         let today = Date::from_unix_millis_utc(self.now()).map(|d| d.to_string());
@@ -144,6 +144,7 @@ impl WorkspaceService {
             target_date: None,
             progress_method: ProgressMethod::Manual,
             manual_progress_pct: None,
+            color: ProjectColor::default(),
             version: 1,
             created_at: now,
             updated_at: now,
@@ -161,14 +162,16 @@ impl WorkspaceService {
                 target_date: Some(input.target_date),
                 progress_method: input.progress_method,
                 manual_progress_pct: Some(input.manual_progress_pct),
+                color: input.color,
             },
         )?;
         self.write(|tx| {
             check_key_free(tx, &project.key, &project.id)?;
             tx.execute(
                 "INSERT INTO project (id, key, name, description, business_purpose, status, priority, start_date,
-                                      target_date, progress_method, manual_progress_pct, version, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12)",
+                                      target_date, progress_method, manual_progress_pct, color, version, created_at,
+                                      updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?13)",
                 params![
                     project.id,
                     project.key,
@@ -181,6 +184,7 @@ impl WorkspaceService {
                     project.target_date,
                     project.progress_method.as_str(),
                     project.manual_progress_pct,
+                    project.color.as_str(),
                     now,
                 ],
             )?;
@@ -222,7 +226,7 @@ impl WorkspaceService {
             tx.execute(
                 "UPDATE project SET key = ?2, name = ?3, description = ?4, business_purpose = ?5, status = ?6,
                         priority = ?7, start_date = ?8, target_date = ?9, progress_method = ?10,
-                        manual_progress_pct = ?11, version = ?12, updated_at = ?13
+                        manual_progress_pct = ?11, color = ?12, version = ?13, updated_at = ?14
                  WHERE id = ?1",
                 params![
                     id,
@@ -236,6 +240,7 @@ impl WorkspaceService {
                     project.target_date,
                     project.progress_method.as_str(),
                     project.manual_progress_pct,
+                    project.color.as_str(),
                     project.version,
                     project.updated_at,
                 ],
@@ -544,6 +549,9 @@ fn apply_project_patch(project: &mut Project, patch: ProjectPatch) -> ServiceRes
     if let Some(pct) = patch.manual_progress_pct {
         project.manual_progress_pct = input::percent("manualProgressPct", pct)?;
     }
+    if let Some(color) = patch.color {
+        project.color = input::one_of("color", &color, ProjectColor::parse)?;
+    }
     Ok(())
 }
 
@@ -595,13 +603,14 @@ fn project_from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
         target_date: row.get("target_date")?,
         progress_method: parse_column(row, "progress_method", ProgressMethod::parse)?,
         manual_progress_pct: row.get("manual_progress_pct")?,
+        color: parse_column(row, "color", ProjectColor::parse)?,
         version: row.get("version")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
 }
 
-fn list_repositories(conn: &Connection, project_id: &str) -> ServiceResult<Vec<Repository>> {
+pub(super) fn list_repositories(conn: &Connection, project_id: &str) -> ServiceResult<Vec<Repository>> {
     let mut stmt = conn.prepare("SELECT * FROM repository WHERE project_id = ?1 ORDER BY created_at, id")?;
     let rows = stmt.query_map([project_id], |row| {
         Ok(Repository {

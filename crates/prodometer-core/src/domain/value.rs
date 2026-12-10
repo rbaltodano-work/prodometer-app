@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
+use super::actor::Actor;
 use super::date::Date;
+use super::error::RuleViolation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValueCategory {
@@ -71,6 +73,98 @@ pub enum Cadence {
     OneTime,
     Monthly,
     Annual,
+}
+
+impl Certainty {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Projected => "projected",
+            Self::Verified => "verified",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Projected, Self::Verified].into_iter().find(|c| c.as_str() == text)
+    }
+}
+
+impl Cadence {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OneTime => "one_time",
+            Self::Monthly => "monthly",
+            Self::Annual => "annual",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::OneTime, Self::Monthly, Self::Annual].into_iter().find(|c| c.as_str() == text)
+    }
+}
+
+/// Reading or recording business value. Agents have no tool for it (docs/mcp-tools.md).
+pub fn check_access(actor: &Actor) -> Result<(), RuleViolation> {
+    actor.require_human("working with business value")
+}
+
+/// One value entry as it would be saved, for [`check_entry`].
+#[derive(Debug, Clone, Copy)]
+pub struct EntryFacts<'a> {
+    pub category: ValueCategory,
+    pub certainty: Certainty,
+    pub label: &'a str,
+    pub amount_minor: Option<i64>,
+    pub currency: &'a str,
+    pub hours_hundredths: Option<i64>,
+    pub escalation_bps: i64,
+    pub period_start: Option<Date>,
+    pub period_end: Option<Date>,
+    pub evidence: &'a str,
+}
+
+/// Whether an entry may be saved. The schema repeats these checks; this names the field.
+pub fn check_entry(entry: &EntryFacts<'_>) -> Result<(), RuleViolation> {
+    let invalid = RuleViolation::invalid_input;
+    if entry.label.trim().is_empty() {
+        return Err(invalid("label", "Label is required."));
+    }
+    if entry.currency.len() != 3 || !entry.currency.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(invalid("currency", "Currency is a three-letter code such as USD."));
+    }
+    if entry.amount_minor.is_some_and(|a| a < 0) {
+        return Err(invalid("amountMinor", "Amount must be zero or more."));
+    }
+    if entry.hours_hundredths.is_some_and(|h| h < 0) {
+        return Err(invalid("hoursHundredths", "Hours must be zero or more."));
+    }
+    match entry.category {
+        ValueCategory::HoursSaved => {
+            if entry.hours_hundredths.is_none() {
+                return Err(invalid("hoursHundredths", "Enter the hours saved."));
+            }
+        }
+        other => {
+            if entry.hours_hundredths.is_some() {
+                return Err(invalid("hoursHundredths", "Hours apply only to \"hours saved\" entries."));
+            }
+            if other != ValueCategory::OperationalImprovement && entry.amount_minor.is_none() {
+                return Err(invalid("amountMinor", "Enter an amount."));
+            }
+        }
+    }
+    if !(-10_000..=100_000).contains(&entry.escalation_bps) {
+        return Err(invalid("escalationBps", "Escalation must be between -100% and 1000% a year."));
+    }
+    if let (Some(start), Some(end)) = (entry.period_start, entry.period_end) {
+        if start > end {
+            return Err(invalid("periodEnd", "The period ends before it starts."));
+        }
+    }
+    // A verified figure must say what verifies it.
+    if entry.certainty == Certainty::Verified && entry.evidence.trim().is_empty() {
+        return Err(invalid("evidence", "A verified figure needs evidence: say what confirms it."));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -438,5 +532,87 @@ mod tests {
     fn extreme_amounts_saturate_instead_of_overflowing() {
         let long = horizon("2000-01-01", "2199-12-31");
         assert_eq!(total_over(i64::MAX, Cadence::Monthly, 100_000, None, None, long), i64::MAX);
+    }
+}
+
+#[cfg(test)]
+mod entry_tests {
+    use super::*;
+    use crate::domain::actor::test_support::standard_agent;
+
+    fn savings() -> EntryFacts<'static> {
+        EntryFacts {
+            category: ValueCategory::Savings,
+            certainty: Certainty::Projected,
+            label: "Retire the old print server",
+            amount_minor: Some(120_000),
+            currency: "USD",
+            hours_hundredths: None,
+            escalation_bps: 0,
+            period_start: None,
+            period_end: None,
+            evidence: "",
+        }
+    }
+
+    fn field(entry: &EntryFacts<'_>) -> Option<&'static str> {
+        match check_entry(entry) {
+            Err(RuleViolation::InvalidInput { field, .. }) => Some(field),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_complete_entry_passes() {
+        assert!(check_entry(&savings()).is_ok());
+        let hours = EntryFacts {
+            category: ValueCategory::HoursSaved,
+            amount_minor: None,
+            hours_hundredths: Some(150),
+            ..savings()
+        };
+        assert!(check_entry(&hours).is_ok());
+        let qualitative =
+            EntryFacts { category: ValueCategory::OperationalImprovement, amount_minor: None, ..savings() };
+        assert!(check_entry(&qualitative).is_ok());
+    }
+
+    #[test]
+    fn each_mistake_names_its_field() {
+        assert_eq!(field(&EntryFacts { label: "  ", ..savings() }), Some("label"));
+        assert_eq!(field(&EntryFacts { currency: "usd", ..savings() }), Some("currency"));
+        assert_eq!(field(&EntryFacts { amount_minor: Some(-1), ..savings() }), Some("amountMinor"));
+        assert_eq!(field(&EntryFacts { amount_minor: None, ..savings() }), Some("amountMinor"));
+        assert_eq!(field(&EntryFacts { hours_hundredths: Some(10), ..savings() }), Some("hoursHundredths"));
+        assert_eq!(
+            field(&EntryFacts { category: ValueCategory::HoursSaved, amount_minor: None, ..savings() }),
+            Some("hoursHundredths")
+        );
+        assert_eq!(field(&EntryFacts { escalation_bps: 100_001, ..savings() }), Some("escalationBps"));
+        let backwards = EntryFacts {
+            period_start: Date::parse("2027-02-01"),
+            period_end: Date::parse("2027-01-01"),
+            ..savings()
+        };
+        assert_eq!(field(&backwards), Some("periodEnd"));
+    }
+
+    #[test]
+    fn a_verified_figure_needs_evidence() {
+        let verified = EntryFacts { certainty: Certainty::Verified, ..savings() };
+        assert_eq!(field(&verified), Some("evidence"));
+        assert!(check_entry(&EntryFacts { evidence: "Invoice 2027-014", ..verified }).is_ok());
+    }
+
+    #[test]
+    fn names_round_trip_and_only_the_human_has_access() {
+        for c in [Certainty::Projected, Certainty::Verified] {
+            assert_eq!(Certainty::parse(c.as_str()), Some(c));
+        }
+        for c in [Cadence::OneTime, Cadence::Monthly, Cadence::Annual] {
+            assert_eq!(Cadence::parse(c.as_str()), Some(c));
+        }
+        assert!(check_access(&Actor::Human).is_ok());
+        assert!(check_access(&standard_agent("s1")).is_err());
     }
 }

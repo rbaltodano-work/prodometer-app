@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_STALE_AFTER_MILLIS,
   assessAttention,
+  checkPeriod,
+  classifyEvent,
   compareAttention,
   computeProgress,
   dateFromDays,
@@ -344,5 +346,35 @@ describe('scope overlap', () => {
     const unknown = findOverlaps([scope('s1', 'r1', 'src'), scope('s2', null, 'src/api')]);
     expect(unknown).toHaveLength(1);
     expect(unknown[0]!.certainty).toBe('possible');
+  });
+});
+
+// The same cases as crates/prodometer-core/src/domain/report.rs.
+describe('progress reports', () => {
+  const NOW = 1_765_000_000_000;
+
+  it('keeps the dates and stops the span at now', () => {
+    expect(checkPeriod('2025-12-01', '2025-12-31', NOW - 1_000, NOW + 50_000, NOW)).toEqual({ start: '2025-12-01', end: '2025-12-31', from: NOW - 1_000, to: NOW });
+    expect(checkPeriod('2025-11-01', '2025-11-01', 10, 20, NOW)).toMatchObject({ to: 20 });
+  });
+
+  it('refuses bad periods with the field to fix', () => {
+    const field = (r: ReturnType<typeof checkPeriod>) => ('field' in r ? r.field : null);
+    expect(field(checkPeriod('', '2025-12-01', 0, 1, NOW))).toBe('start');
+    expect(field(checkPeriod('2025-12-01', '2025-13-01', 0, 1, NOW))).toBe('end');
+    expect(field(checkPeriod('2025-12-02', '2025-12-01', 0, 1, NOW))).toBe('end');
+    expect(field(checkPeriod('2025-12-01', '2025-12-01', 5, 4, NOW))).toBe('end');
+    expect(field(checkPeriod('2025-12-01', '2025-12-01', NOW + 1, NOW + 2, NOW))).toBe('start');
+  });
+
+  it('classifies entries by type', () => {
+    expect(classifyEvent('task.completed')).toEqual({ kind: 'task_completed' });
+    expect(classifyEvent('task.approved')).toEqual({ kind: 'task_completed' });
+    expect(classifyEvent('milestone.completed')).toEqual({ kind: 'milestone_completed' });
+    expect(classifyEvent('context.document_saved')).toEqual({ kind: 'other', work: 'context_edited' });
+    expect(classifyEvent('communication.recorded')).toEqual({ kind: 'other', work: 'requests_recorded' });
+    expect(classifyEvent('task.status_changed')).toBeNull();
+    expect(classifyEvent('milestone.reopened')).toBeNull();
+    expect(classifyEvent('task.changes_requested')).toBeNull();
   });
 });

@@ -23,7 +23,8 @@ export interface Workspace {
 
 // ---- Projects -------------------------------------------------------------
 
-export const PROJECT_STATUSES = ['planning', 'active', 'on_hold', 'maintenance', 'completed', 'archived'] as const;
+/** Stages in listing order. The Projects page sorts by this and the status drop-down shows it; keep it in step with `ProjectStatus::ALL` in prodometer-core. */
+export const PROJECT_STATUSES = ['active', 'on_hold', 'maintenance', 'planning', 'archived', 'completed'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 export const PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
@@ -31,6 +32,14 @@ export type Priority = (typeof PRIORITIES)[number];
 
 export const PROGRESS_METHODS = ['manual', 'milestones', 'tasks'] as const;
 export type ProgressMethod = (typeof PROGRESS_METHODS)[number];
+
+/**
+ * A project's folder colour, by name, in the order the picker shows them. Each name is drawn
+ * with its own token, `--project-color-<name>` (styles/tokens.css). Mirrors `ProjectColor` in
+ * prodometer-core.
+ */
+export const PROJECT_COLORS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'grey'] as const;
+export type ProjectColor = (typeof PROJECT_COLORS)[number];
 
 export interface Project {
   id: Id;
@@ -45,6 +54,8 @@ export interface Project {
   targetDate: IsoDate | null;
   progressMethod: ProgressMethod;
   manualProgressPct: number | null;
+  /** The colour of the project's folder icon. */
+  color: ProjectColor;
   version: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -111,6 +122,52 @@ export interface RepositoryStatus {
   remoteUrl: string | null;
   /** The branch `origin/HEAD` points to, when Git knows it. */
   defaultBranch: string | null;
+}
+
+export interface RepositoryDiffLine {
+  kind: 'context' | 'added' | 'removed';
+  text: string;
+  oldLine: number | null;
+  newLine: number | null;
+}
+
+export interface RepositoryDiffFile {
+  path: string;
+  /** The earlier path when the file was renamed; otherwise null. */
+  oldPath: string | null;
+  change: 'added' | 'removed' | 'modified' | 'renamed';
+  /** A binary file is named, never shown. */
+  binary: boolean;
+  insertions: number;
+  deletions: number;
+  hunks: { header: string; lines: RepositoryDiffLine[] }[];
+  /** Some lines were left out to keep the page quick; the counts above are still complete. */
+  truncated: boolean;
+}
+
+export type RepositoryDiffState = 'ok' | 'no_upstream' | 'too_large' | 'git_missing' | 'no_folder' | 'unavailable' | 'error';
+
+/**
+ * The branch and its staged changes compared with the upstream branch as Git last fetched
+ * it (`git diff --cached <upstream>`). Read-only, never stored, and never fetched: `fetchedAt`
+ * says how old the upstream copy is.
+ */
+export interface RepositoryDiff {
+  repositoryId: Id;
+  state: RepositoryDiffState;
+  message: string | null;
+  checkedAt: Timestamp;
+  /** The upstream branch compared with, such as origin/main. */
+  base: string | null;
+  baseHash: string | null;
+  /** When Git last fetched; null when it never has since cloning. */
+  fetchedAt: Timestamp | null;
+  files: RepositoryDiffFile[];
+  /** Files beyond the limit, counted but not listed. */
+  omittedFiles: number;
+  /** Changed files not staged, and new files Git does not track: not part of the diff. */
+  unstaged: number;
+  untracked: number;
 }
 
 export interface Milestone {
@@ -530,6 +587,81 @@ export interface Overview {
   value: ValueSummary;
 }
 
+// ---- Progress reports -----------------------------------------------------
+
+/**
+ * What to report on. The interface turns the chosen dates into `from` and `to` (unix
+ * milliseconds, both included) using the time zone in Settings; the core has none of its own.
+ */
+export interface ReportRequest {
+  start: IsoDate;
+  end: IsoDate;
+  from: Timestamp;
+  to: Timestamp;
+  /** One project, or every project with something to report when null. */
+  projectId: Id | null;
+}
+
+export const OTHER_WORK_KINDS = ['tasks_created', 'context_edited', 'proposals_decided', 'requests_recorded'] as const;
+export type OtherWorkKind = (typeof OTHER_WORK_KINDS)[number];
+
+/** What the person did between two dates. Only their own actions are counted. */
+export interface ProgressReport {
+  start: IsoDate;
+  end: IsoDate;
+  from: Timestamp;
+  /** The end of the span counted: the end of the last day, or now when that is sooner. */
+  to: Timestamp;
+  generatedAt: Timestamp;
+  projects: ReportProject[];
+  tasksCompleted: number;
+  milestonesCompleted: number;
+  /** Repositories with at least one task completed in the period. */
+  repositoriesWithWork: number;
+}
+
+export interface ReportProject {
+  id: Id;
+  key: string;
+  name: string;
+  status: ProjectStatus;
+  /** Progress as it stands now, with how it was produced. Not a figure for the period. */
+  progress: Progress;
+  milestones: ReportMilestone[];
+  /** Every repository of the project, then tasks tied to none when there are any. */
+  repositories: ReportRepository[];
+  /** Counts of other work, in OTHER_WORK_KINDS order, only those above zero. */
+  otherWork: Array<{ kind: OtherWorkKind; count: number }>;
+}
+
+export interface ReportMilestone {
+  id: Id;
+  title: string;
+  completedAt: Timestamp;
+  /** Reopened since, so it is not complete now. */
+  reopened: boolean;
+}
+
+export interface ReportRepository {
+  /** null for the tasks tied to no repository. */
+  id: Id | null;
+  name: string | null;
+  remoteUrl: string | null;
+  tasks: ReportTask[];
+}
+
+export interface ReportTask {
+  id: Id;
+  displayId: string;
+  title: string;
+  priority: Priority;
+  /** The last time the person completed it within the period. */
+  completedAt: Timestamp;
+  /** Moved out of Done since, so it is not done now. */
+  reopened: boolean;
+  links: TaskLink[];
+}
+
 // ---- Search ---------------------------------------------------------------
 
 export type SearchKind = 'project' | 'task' | 'communication' | 'context';
@@ -557,6 +689,10 @@ export interface Capabilities {
   github: boolean;
   mcp: boolean;
   repositoryFiles: boolean;
+  /** Whether `repositoryDiff` can compare a linked folder with its upstream branch. */
+  repositoryDiff: boolean;
+  /** Whether `pickFolder` can show the computer's own folder window. */
+  folderPicker: boolean;
   /** Where this backend keeps its data, as a path the person can find, or null if it is not a folder (browser local storage). */
   dataLocation: string | null;
 }

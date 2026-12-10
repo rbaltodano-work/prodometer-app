@@ -4,16 +4,25 @@
 //! rules, and reads or writes the database. Adapters translate requests into these calls
 //! and results back; they hold no rules of their own.
 //!
-//! Built so far: workspaces, projects, repositories, milestones, tasks and the activity
-//! history. Notifications, the Overview, context, agent sessions and credentials,
-//! communications and business value are still only in the browser stand-in.
+//! Every area of the interface has a service here: workspaces, projects, repositories,
+//! milestones, tasks, the activity history, communications, business value, agent
+//! credentials and sessions, context records and proposals, the Inbox, the Overview,
+//! search and progress reports. Repository documents, Git and GitHub belong to
+//! integrations not built yet.
 
+mod agents;
 mod clock;
+mod communications;
+mod context;
 mod error;
+mod inbox;
 mod projects;
 pub mod records;
 mod registry;
+mod report;
+mod search;
 mod tasks;
+mod value;
 mod workspace;
 
 pub use clock::{new_id, Clock, ManualClock, SystemClock};

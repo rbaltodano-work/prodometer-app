@@ -20,6 +20,17 @@ export function ShortcutList() {
           <dd className="shortcut-label">{shortcut.label}</dd>
         </div>
       ))}
+      {/* Not a window shortcut: it moves the sidebar item that has focus (ui/ReorderList.tsx). */}
+      <div className="shortcut-row">
+        <dt className="shortcut-keys">
+          <kbd className="kbd">{keyLabel('Alt')}</kbd>
+          <span className="faint"> + </span>
+          <kbd className="kbd">↑</kbd>
+          <span className="faint"> or </span>
+          <kbd className="kbd">↓</kbd>
+        </dt>
+        <dd className="shortcut-label">Move the sidebar item in focus</dd>
+      </div>
     </dl>
   );
 }

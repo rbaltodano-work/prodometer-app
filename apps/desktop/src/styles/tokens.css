@@ -139,8 +139,22 @@
    * The project folder icon (ui/FolderIcon.tsx); the same in both themes. Override
    * --folder-color on an icon or a container to recolour it; its glow follows.
    */
-  --folder-color: #84aefa;
+  --folder-color: var(--project-color-blue);
   --folder-sheet-color: #ffffff;
+  /*
+   * The colours a project's folder can be (domain/types.ts, PROJECT_COLORS), the same in both
+   * themes. Soft, mid-light tints, so the white sheet inside and the glow read on each.
+   */
+  --project-color-blue: #84aefa;
+  --project-color-teal: #6ccbc3;
+  --project-color-green: #8ccf98;
+  --project-color-yellow: #f0cd66;
+  --project-color-orange: #f4a86e;
+  --project-color-red: #f08c86;
+  --project-color-pink: #f09cc6;
+  --project-color-purple: #b39df2;
+  --project-color-grey: #a8adb6;
+  --swatch-size: 32px; /* a folder in the folder colour picker */
 
   /* Layout */
   --sidebar-width: 232px;
@@ -178,6 +192,7 @@
   --duration-enter: 480ms;  /* sections, cards and rows rising in */
   --duration-slow: 820ms;   /* values drawing in */
   --duration-theme: 600ms;  /* every colour easing to a new theme together */
+  --duration-folder: 400ms;   /* a folder's front dipping open when pointed at (folder colour picker) */
   --duration-fold: 250ms;     /* a sidebar list folding open or closed, from start to end */
   --stagger-fold: 30ms;       /* between one folding row and the next */
   --stagger-cards: 90ms;      /* between one project card rising in and the next */
@@ -313,6 +328,7 @@
     --duration-enter: 0ms;
     --duration-slow: 0ms;
     --duration-theme: 0ms;
+    --duration-folder: 0ms;
     --duration-fold: 0ms;
     --stagger-fold: 0ms;
     --stagger-cards: 0ms;

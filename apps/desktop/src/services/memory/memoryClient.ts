@@ -30,13 +30,21 @@ import type {
   Milestone,
   Notification,
   NotificationKind,
+  OtherWorkKind,
   Overview,
   PriorityItem,
+  ProgressReport,
   Project,
   ProjectDetail,
   ProjectSummary,
   Repository,
+  RepositoryDiff,
   RepositoryStatus,
+  ReportMilestone,
+  ReportProject,
+  ReportRepository,
+  ReportRequest,
+  ReportTask,
   SearchKind,
   SearchResult,
   Task,
@@ -48,10 +56,12 @@ import type {
   ValueSummary,
   Workspace,
 } from '../../domain/types';
-import { CHANNELS, CONTEXT_CATEGORIES, PRIORITIES, PROGRESS_METHODS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES } from '../../domain/types';
+import { CHANNELS, CONTEXT_CATEGORIES, OTHER_WORK_KINDS, PRIORITIES, PROGRESS_METHODS, PROJECT_COLORS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES } from '../../domain/types';
 import { ProdometerError, type ProdometerClient, type ProjectInput, type TaskInput, type ValueEntryInput } from '../client';
 import {
   assessAttention,
+  checkPeriod,
+  classifyEvent,
   compareAttention,
   computeProgress,
   daysUntil,
@@ -65,6 +75,8 @@ import {
   summarizeValue,
   type ReportedStatus,
 } from './rules';
+import { folderDiff, type DiffReader } from './diffReader';
+import type { FolderPicker } from './folderPicker';
 import { folderStatus, type GitReader } from './gitReader';
 import type { DocumentFileInfo, DocumentFiles } from './documentFiles';
 import { excerpt, matchScore, type Searchable } from './search';
@@ -228,8 +240,6 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   backlog: 'Backlog', todo: 'To Do', in_progress: 'In Progress', in_review: 'In Review', done: 'Done',
 };
 
-const PROJECT_STATUS_ORDER = ['active', 'planning', 'on_hold', 'maintenance', 'completed', 'archived'];
-
 export interface MemoryClientOptions {
   store?: KeyValueStore;
   now?: () => number;
@@ -240,6 +250,10 @@ export interface MemoryClientOptions {
   git?: GitReader | null;
   /** Reads and writes Markdown files in linked repositories; without one, none are shown. */
   documents?: DocumentFiles | null;
+  /** Shows the computer's folder window (preview-folder.mjs); without one, there is no Browse button. */
+  folders?: FolderPicker | null;
+  /** Compares linked repositories with their upstream branch (preview-git.mjs); without one, no diff is shown. */
+  diffs?: DiffReader | null;
 }
 
 export class MemoryClient implements ProdometerClient {
@@ -249,6 +263,8 @@ export class MemoryClient implements ProdometerClient {
   private readonly dataLocation: string | null;
   private readonly git: GitReader | null;
   private readonly documents: DocumentFiles | null;
+  private readonly folders: FolderPicker | null;
+  private readonly diffs: DiffReader | null;
   private registry: Registry;
   private readonly cache = new Map<Id, WorkspaceData>();
 
@@ -259,6 +275,8 @@ export class MemoryClient implements ProdometerClient {
     this.dataLocation = options.dataLocation ?? null;
     this.git = options.git ?? null;
     this.documents = options.documents ?? null;
+    this.folders = options.folders ?? null;
+    this.diffs = options.diffs ?? null;
     this.registry = this.loadRegistry();
   }
 
@@ -289,6 +307,8 @@ export class MemoryClient implements ProdometerClient {
     if (!data) {
       const raw = this.store.getItem(workspaceKey(id));
       data = raw ? { ...emptyWorkspace(), ...(JSON.parse(raw) as Partial<WorkspaceData>) } : emptyWorkspace();
+      // Projects saved before folder colours existed are blue, as migration 0002 makes them.
+      for (const project of data.projects) project.color ??= 'blue';
       this.cache.set(id, data);
     }
     return data;
@@ -412,7 +432,12 @@ export class MemoryClient implements ProdometerClient {
   // ---- Capabilities -------------------------------------------------------
 
   async capabilities(): Promise<Capabilities> {
-    return { backend: 'browser-preview', localGit: this.git !== null, github: false, mcp: false, repositoryFiles: this.documents !== null, dataLocation: this.dataLocation };
+    return { backend: 'browser-preview', localGit: this.git !== null, github: false, mcp: false, repositoryFiles: this.documents !== null, repositoryDiff: this.diffs !== null, folderPicker: this.folders !== null, dataLocation: this.dataLocation };
+  }
+
+  async pickFolder(start?: string): Promise<string | null> {
+    const folders = this.folders ?? fail('unavailable', 'Choosing a folder needs the dev server or the desktop app. Type the folder’s full path instead.');
+    return folders.pick(start);
   }
 
   // ---- Workspaces ---------------------------------------------------------
@@ -517,7 +542,7 @@ export class MemoryClient implements ProdometerClient {
   async listProjects(options: { includeArchived?: boolean } = {}): Promise<ProjectSummary[]> {
     return this.data()
       .projects.filter((p) => options.includeArchived || p.status !== 'archived')
-      .sort((a, b) => PROJECT_STATUS_ORDER.indexOf(a.status) - PROJECT_STATUS_ORDER.indexOf(b.status) || a.name.localeCompare(b.name))
+      .sort((a, b) => PROJECT_STATUSES.indexOf(a.status) - PROJECT_STATUSES.indexOf(b.status) || a.name.localeCompare(b.name))
       .map((p) => this.summary(p));
   }
 
@@ -551,13 +576,14 @@ export class MemoryClient implements ProdometerClient {
       }
       project.manualProgressPct = pct;
     }
+    if (input.color !== undefined) project.color = oneOf(input.color, PROJECT_COLORS, 'blue', 'color');
   }
 
   async createProject(input: ProjectInput): Promise<ProjectDetail> {
     const now = this.now();
     const project: Project = {
       id: this.newId(), key: '', name: '', description: '', businessPurpose: '', status: 'planning', priority: 'medium',
-      startDate: null, targetDate: null, progressMethod: 'manual', manualProgressPct: null, version: 1, createdAt: now, updatedAt: now,
+      startDate: null, targetDate: null, progressMethod: 'manual', manualProgressPct: null, color: 'blue', version: 1, createdAt: now, updatedAt: now,
     };
     this.applyProjectInput(project, { ...input, name: input.name ?? '', key: input.key ?? '' });
     this.data().projects.push(project);
@@ -653,6 +679,18 @@ export class MemoryClient implements ProdometerClient {
       return { repositoryId: id, ...folderStatus({ state: 'unavailable', checkedAt, message: 'This build cannot run Git. Start the preview with npm run dev, or use the desktop app.' }) };
     }
     return { repositoryId: id, ...(await this.git.read(repository.localPath)) };
+  }
+
+  async repositoryDiff(id: Id): Promise<RepositoryDiff> {
+    const repository = this.data().repositories.find((r) => r.id === id) ?? fail('not_found', 'Repository not found.');
+    const checkedAt = this.now();
+    if (!repository.localPath) {
+      return { repositoryId: id, ...folderDiff({ state: 'no_folder', checkedAt, message: 'This link has no folder on this computer, so there is nothing to compare.' }) };
+    }
+    if (!this.diffs) {
+      return { repositoryId: id, ...folderDiff({ state: 'unavailable', checkedAt, message: 'This build cannot run Git. Start the preview with npm run dev, or use the desktop app.' }) };
+    }
+    return { repositoryId: id, ...(await this.diffs.diff(this.registry.activeId, id)) };
   }
 
   private milestone(id: Id): Milestone {
@@ -1237,6 +1275,101 @@ export class MemoryClient implements ProdometerClient {
     const entries = this.data().valueEntries.filter((v) => (options.projectId ? v.projectId === options.projectId : !archived.has(v.projectId)));
     const horizon = { start: options.start, end: options.end };
     return { horizon, ...summarizeValue(entries, horizon), entryCount: entries.length };
+  }
+
+  // ---- Progress reports (service/report.rs) ------------------------------
+
+  async progressReport(request: ReportRequest): Promise<ProgressReport> {
+    const now = this.now();
+    const period = checkPeriod(request.start, request.end, request.from, request.to, now);
+    if ('field' in period) fail('invalid_input', period.reason, period.field);
+    const { start, end, from, to } = period as Exclude<typeof period, { field: string }>;
+    const data = this.data();
+    if (request.projectId !== null) this.project(request.projectId);
+
+    interface Found {
+      tasks: Map<Id, number>;
+      milestones: Map<Id, number>;
+      other: Map<OtherWorkKind, number>;
+    }
+    const found = new Map<Id, Found>();
+    const into = (projectId: Id): Found => {
+      let entry = found.get(projectId);
+      if (!entry) found.set(projectId, (entry = { tasks: new Map(), milestones: new Map(), other: new Map() }));
+      return entry;
+    };
+    if (request.projectId !== null) into(request.projectId);
+    const events = data.activity
+      .filter((e) => e.source === 'human' && e.occurredAt >= from && e.occurredAt <= to && e.projectId !== null)
+      .filter((e) => request.projectId === null || e.projectId === request.projectId)
+      .sort((a, b) => a.occurredAt - b.occurredAt || a.id.localeCompare(b.id));
+    for (const event of events) {
+      const counted = classifyEvent(event.eventType);
+      if (!counted || event.entityId === null || event.projectId === null) continue;
+      const work = into(event.projectId);
+      if (counted.kind === 'task_completed') work.tasks.set(event.entityId, event.occurredAt);
+      else if (counted.kind === 'milestone_completed') work.milestones.set(event.entityId, event.occurredAt);
+      else if (this.stillThere(event.entityKind, event.entityId)) work.other.set(counted.work, (work.other.get(counted.work) ?? 0) + 1);
+    }
+
+    const byTime = <T extends { completedAt: number; id: Id }>(a: T, b: T) => a.completedAt - b.completedAt || a.id.localeCompare(b.id);
+    const projects: ReportProject[] = [];
+    for (const [projectId, work] of found) {
+      const project = data.projects.find((p) => p.id === projectId);
+      if (!project) continue;
+      const milestones: ReportMilestone[] = [];
+      for (const [id, at] of work.milestones) {
+        const milestone = data.milestones.find((m) => m.id === id);
+        if (milestone) milestones.push({ id, title: milestone.title, completedAt: at, reopened: milestone.completedAt === null });
+      }
+      milestones.sort(byTime);
+      const byRepository = new Map<Id | null, ReportTask[]>();
+      for (const [id, at] of work.tasks) {
+        const stored = data.tasks.find((t) => t.id === id);
+        if (!stored) continue;
+        const task = this.toTask(stored);
+        const links = data.links.filter((l) => l.taskId === id).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+        const repositoryId = task.repositoryId !== null && data.repositories.some((r) => r.id === task.repositoryId) ? task.repositoryId : null;
+        const list = byRepository.get(repositoryId) ?? [];
+        list.push({ id, displayId: task.displayId, title: task.title, priority: task.priority, completedAt: at, reopened: task.status !== 'done', links: links.map((l) => ({ ...l })) });
+        byRepository.set(repositoryId, list);
+      }
+      const repositories: ReportRepository[] = data.repositories
+        .filter((r) => r.projectId === projectId)
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+        .map((r) => ({ id: r.id, name: r.name, remoteUrl: r.remoteUrl, tasks: (byRepository.get(r.id) ?? []).sort(byTime) }));
+      const unattached = byRepository.get(null);
+      if (unattached && unattached.length > 0) repositories.push({ id: null, name: null, remoteUrl: null, tasks: unattached.sort(byTime) });
+      const otherWork = OTHER_WORK_KINDS.filter((kind) => work.other.has(kind)).map((kind) => ({ kind, count: work.other.get(kind) ?? 0 }));
+      const hasWork = milestones.length > 0 || repositories.some((r) => r.tasks.length > 0) || otherWork.length > 0;
+      if (request.projectId === null && !hasWork) continue;
+      projects.push({
+        id: project.id, key: project.key, name: project.name, status: project.status,
+        progress: this.summary(project).progress, milestones, repositories, otherWork,
+      });
+    }
+    projects.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
+
+    const allRepositories = projects.flatMap((p) => p.repositories);
+    return {
+      start, end, from, to, generatedAt: now, projects,
+      tasksCompleted: allRepositories.reduce((n, r) => n + r.tasks.length, 0),
+      milestonesCompleted: projects.reduce((n, p) => n + p.milestones.length, 0),
+      repositoriesWithWork: allRepositories.filter((r) => r.id !== null && r.tasks.length > 0).length,
+    };
+  }
+
+  /** Whether the thing an activity entry is about still exists; deleted things do not count. */
+  private stillThere(kind: string | null, id: Id): boolean {
+    const data = this.data();
+    switch (kind) {
+      case 'task': return data.tasks.some((t) => t.id === id);
+      case 'communication': return data.communications.some((c) => c.id === id);
+      case 'context_record': return data.contextRecords.some((r) => r.id === id);
+      case 'context_document': return data.contextDocuments.some((d) => d.id === id);
+      case 'proposal': return data.proposals.some((p) => p.id === id);
+      default: return true;
+    }
   }
 
   // ---- Context ------------------------------------------------------------

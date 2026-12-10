@@ -32,11 +32,15 @@ import type {
   Page,
   Priority,
   ProgressMethod,
+  ProgressReport,
+  ProjectColor,
   ProjectDetail,
   ProjectStatus,
   ProjectSummary,
   Repository,
+  RepositoryDiff,
   RepositoryStatus,
+  ReportRequest,
   ScopeOverlap,
   SearchResult,
   Task,
@@ -75,6 +79,8 @@ export interface ProjectInput {
   targetDate?: IsoDate | null;
   progressMethod?: ProgressMethod;
   manualProgressPct?: number | null;
+  /** The folder icon's colour; a new project is blue. */
+  color?: ProjectColor;
 }
 
 export interface RepositoryInput {
@@ -158,6 +164,12 @@ export interface CredentialInput {
 
 export interface ProdometerClient {
   capabilities(): Promise<Capabilities>;
+  /**
+   * Shows the computer's own "choose a folder" window and resolves to the full path chosen,
+   * or null when the person cancels. Only when `capabilities().folderPicker` is true; it
+   * starts at `start` when that is a full path. It reads nothing from the folder.
+   */
+  pickFolder(start?: string): Promise<string | null>;
 
   // Workspaces
   listWorkspaces(): Promise<{ workspaces: Workspace[]; activeId: Id }>;
@@ -193,6 +205,13 @@ export interface ProdometerClient {
    * read is an answer (its `state` says why), not a refusal.
    */
   repositoryStatus(id: Id): Promise<RepositoryStatus>;
+  /**
+   * The linked folder's branch and staged changes compared with its upstream branch as Git
+   * last fetched it. Read-only and never stored; nothing is fetched. Only Git's built-in diff
+   * runs (no external diff tools or text converters). A repository that cannot be compared
+   * is an answer (its `state` says why), not a refusal.
+   */
+  repositoryDiff(id: Id): Promise<RepositoryDiff>;
   addMilestone(projectId: Id, input: MilestoneInput): Promise<Milestone>;
   updateMilestone(id: Id, patch: Partial<MilestoneInput>): Promise<Milestone>;
   setMilestoneCompleted(id: Id, completed: boolean): Promise<Milestone>;
@@ -237,6 +256,15 @@ export interface ProdometerClient {
   updateValueEntry(id: Id, patch: Partial<ValueEntryInput>): Promise<ValueEntry>;
   deleteValueEntry(id: Id): Promise<void>;
   getValueSummary(options: { projectId?: Id; start: IsoDate; end: IsoDate }): Promise<ValueSummary>;
+
+  // Progress reports
+  /**
+   * What the person did between two dates: tasks and milestones they completed, by project
+   * and repository, with counts of their other work. Only their own actions count; things
+   * deleted since are left out, archived projects are not. A range running into the future
+   * stops at now. Read-only.
+   */
+  progressReport(request: ReportRequest): Promise<ProgressReport>;
 
   // Context
   listContextRecords(projectId: Id): Promise<ContextRecord[]>;
