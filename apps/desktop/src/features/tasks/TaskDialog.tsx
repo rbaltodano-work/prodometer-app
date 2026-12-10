@@ -2,9 +2,12 @@
 
 import { useState, type FormEvent } from 'react';
 import { useAct, useLoad, type Act } from '../../app/client';
-import { PRIORITIES, TASK_STATUSES, type Priority, type TaskDetail, type TaskStatus } from '../../domain/types';
+import { PRIORITIES, TASK_STATUSES, type TaskDetail } from '../../domain/types';
 import { Dialog, ErrorNote, Field, Loading, TaskBadges, assigneeLabel, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL, SOURCE_LABEL, TASK_STATUS_LABEL, formatDateTime, timeAgo } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import { COMMIT_ICON, MILESTONE_ICON, NONE_ICON, PRIORITY_ICON, PULL_REQUEST_ICON, REPOSITORY_ICON, TASK_STATUS_ICON, enumOptions } from '../../ui/icons';
+import { DatePicker } from '../../ui/DatePicker';
 
 export function TaskDialog({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const task = useLoad(['task', taskId], (c) => c.getTask(taskId));
@@ -76,45 +79,35 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
 
       <div className="detail-side">
         <Field label="Column">
-          <select className="select" value={task.status} onChange={(e) => void act.run((c) => c.moveTask(task.id, { status: e.target.value as TaskStatus }))}>
-            {TASK_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {TASK_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={task.status}
+            options={enumOptions(TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_ICON)}
+            onChange={(status) => void act.run((c) => c.moveTask(task.id, { status }))}
+          />
         </Field>
         <Field label="Priority">
-          <select className="select" value={task.priority} onChange={(e) => void act.run((c) => c.updateTask(task.id, { priority: e.target.value as Priority }))}>
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {PRIORITY_LABEL[p]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={task.priority}
+            options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)}
+            onChange={(priority) => void act.run((c) => c.updateTask(task.id, { priority }))}
+          />
         </Field>
         <Field label="Due date" error={fieldError(act.error, 'dueDate')}>
-          <input className="input" type="date" value={task.dueDate ?? ''} onChange={(e) => void act.run((c) => c.updateTask(task.id, { dueDate: e.target.value || null }))} />
+          <DatePicker value={task.dueDate ?? ''} onChange={(iso) => void act.run((c) => c.updateTask(task.id, { dueDate: iso || null }))} />
         </Field>
         <Field label="Milestone">
-          <select className="select" value={task.milestoneId ?? ''} onChange={(e) => void act.run((c) => c.updateTask(task.id, { milestoneId: e.target.value || null }))}>
-            <option value="">None</option>
-            {(project.data?.milestones ?? []).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={task.milestoneId ?? ''}
+            options={[{ value: '', label: 'None', icon: NONE_ICON }, ...(project.data?.milestones ?? []).map((m) => ({ value: m.id, label: m.title, icon: MILESTONE_ICON }))]}
+            onChange={(id) => void act.run((c) => c.updateTask(task.id, { milestoneId: id || null }))}
+          />
         </Field>
         <Field label="Repository">
-          <select className="select" value={task.repositoryId ?? ''} onChange={(e) => void act.run((c) => c.updateTask(task.id, { repositoryId: e.target.value || null }))}>
-            <option value="">None</option>
-            {(project.data?.repositories ?? []).map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={task.repositoryId ?? ''}
+            options={[{ value: '', label: 'None', icon: NONE_ICON }, ...(project.data?.repositories ?? []).map((r) => ({ value: r.id, label: r.name, icon: REPOSITORY_ICON }))]}
+            onChange={(id) => void act.run((c) => c.updateTask(task.id, { repositoryId: id || null }))}
+          />
         </Field>
 
         <div>
@@ -332,23 +325,14 @@ function Dependencies({ task, act }: { task: TaskDetail; act: Act }) {
         ))}
       </ul>
       {choices.length > 0 ? (
-        <select
-          className="select"
+        <Select
           style={{ marginTop: 'var(--space-2)' }}
           aria-label="Add a dependency"
           value=""
-          onChange={(e) => {
-            const id = e.target.value;
-            if (id) void act.run((c) => c.addDependency(task.id, id));
-          }}
-        >
-          <option value="">Add a task this one depends on…</option>
-          {choices.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.displayId} {t.title}
-            </option>
-          ))}
-        </select>
+          placeholder="Add a task this one depends on…"
+          options={choices.map((t) => ({ value: t.id, label: `${t.displayId} ${t.title}`, icon: TASK_STATUS_ICON[t.status] }))}
+          onChange={(id) => void act.run((c) => c.addDependency(task.id, id))}
+        />
       ) : null}
     </div>
   );
@@ -388,10 +372,16 @@ function Links({ task, act }: { task: TaskDetail; act: Act }) {
           void act.run((c) => (kind === 'commit' ? c.linkCommit(task.id, value) : c.linkPullRequest(task.id, value)), () => setValue(''));
         }}
       >
-        <select className="select" style={{ flex: '0 0 130px' }} aria-label="Kind of link" value={kind} onChange={(e) => setKind(e.target.value as 'commit' | 'pull_request')}>
-          <option value="commit">Commit</option>
-          <option value="pull_request">Pull request</option>
-        </select>
+        <Select<'commit' | 'pull_request'>
+          style={{ flex: '0 0 auto' }}
+          aria-label="Kind of link"
+          value={kind}
+          options={[
+            { value: 'commit', label: 'Commit', icon: COMMIT_ICON },
+            { value: 'pull_request', label: 'Pull request', icon: PULL_REQUEST_ICON },
+          ]}
+          onChange={setKind}
+        />
         <input className="input" aria-label={kind === 'commit' ? 'Commit hash' : 'Pull request address'} placeholder={kind === 'commit' ? 'Commit hash' : 'https://…'} value={value} onChange={(e) => setValue(e.target.value)} />
         <button className="button" type="submit" disabled={!value.trim()}>
           Link

@@ -173,6 +173,19 @@ button {
   font-weight: var(--weight-medium);
 }
 
+.nav-icon {
+  flex-shrink: 0;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  stroke-width: var(--icon-stroke);
+  color: var(--text-tertiary);
+}
+
+.nav-item:hover .nav-icon,
+.nav-item[aria-current="page"] .nav-icon {
+  color: currentColor;
+}
+
 .nav-item .count {
   margin-left: auto;
 }
@@ -672,6 +685,18 @@ button {
   }
 }
 
+/*
+ * The same frames, under another name, for leaving. A browser does not restart an animation
+ * when only its direction changes: reusing `settle` in reverse would jump the finished
+ * entrance straight to its first frame, and the pop-up would vanish instead of settling out.
+ */
+@keyframes settle-back {
+  from {
+    opacity: 0;
+    scale: 1.04;
+  }
+}
+
 @keyframes item-in {
   from {
     opacity: 0;
@@ -864,7 +889,7 @@ dialog.leaving,
 [role="dialog"].leaving,
 [role="menu"].leaving,
 [role="listbox"].leaving {
-  animation: settle var(--duration-popup) var(--ease-back) reverse forwards;
+  animation: settle-back var(--duration-popup) var(--ease-back) reverse forwards;
   pointer-events: none;
 }
 

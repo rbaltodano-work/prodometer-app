@@ -15,7 +15,7 @@
     "build": "npm run build -w @houston/desktop",
     "typecheck": "npm run typecheck -w @houston/desktop",
     "test": "npm run test:schema && npm run test -w @houston/desktop",
-    "test:schema": "node --test tools/schema-tests/",
+    "test:schema": "node --test \"tools/schema-tests/*.test.mjs\"",
     "test:ui": "npm run test -w @houston/desktop"
   }
 }

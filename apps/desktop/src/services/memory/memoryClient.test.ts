@@ -133,6 +133,11 @@ describe('tasks', () => {
     expect((await client.listTasks()).map((t) => t.title)).toEqual(['C', 'A', 'B']);
     await client.moveTask(c.id, { status: 'backlog', aboveTaskId: a.id, belowTaskId: b.id });
     expect((await client.listTasks()).map((t) => t.title)).toEqual(['A', 'C', 'B']);
+    // A view that is out of date still lands the task directly below the named neighbour.
+    const d = await client.createTask({ projectId: project.id, title: 'D' });
+    await client.moveTask(d.id, { status: 'backlog', aboveTaskId: a.id, belowTaskId: b.id });
+    expect((await client.listTasks()).map((t) => t.title)).toEqual(['A', 'D', 'C', 'B']);
+    await client.deleteTask(d.id);
 
     await client.moveTask(a.id, { status: 'todo' });
     expect((await client.listTasks({ status: 'todo' })).map((t) => t.title)).toEqual(['A']);

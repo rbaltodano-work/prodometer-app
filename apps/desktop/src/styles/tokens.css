@@ -38,6 +38,9 @@
   --accent-fill: #2563eb;
   --accent-fill-hover: #1d55d4;
   --accent-soft: #e8effd;
+  /* Icons in menus and dropdown fields (the design system's menu blue) / on the hovered or chosen row */
+  --menu-icon: #5c78ff;
+  --menu-icon-on: #3a5cff;
 
   /* Status: each has a foreground for text and icons, and a soft background */
   --status-blocked: #b8322f;
@@ -89,6 +92,7 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
+  --radius-menu: 12px; /* a dropdown's menu and other pop-up menus */
   --radius-full: 999px;
 
   /*
@@ -110,6 +114,9 @@
   --control-height: 34px;
   --nav-item-height: 36px;
   --icon-size: 18px;
+  --icon-size-sm: 16px; /* chevrons and checks in fields and menus */
+  --menu-min-width: 216px;
+  --date-menu-width: 284px;
   --icon-stroke: 1.5;
 
   /*
@@ -125,6 +132,9 @@
   --duration-enter: 480ms;  /* sections, cards and rows rising in */
   --duration-slow: 820ms;   /* values drawing in */
   --duration-theme: 600ms;  /* every colour easing to a new theme together */
+  --board-column-width: 272px; /* narrowest a board column (and its cards) may get */
+  --drag-tilt: 8deg;            /* how far a carried board card leans clockwise */
+  --drop-line-weight: 3px;      /* the line marking where a dragged card will land */
 }
 
 /*
@@ -151,6 +161,8 @@
   --text-on-accent: #ffffff;
 
   --accent: #7fa8ff;
+  --menu-icon: #8ea2f7;
+  --menu-icon-on: #b9c6fb;
   --accent-fill: #2b63e0;
   --accent-fill-hover: #2456cc;
   --accent-soft: #1b2540;
@@ -192,6 +204,8 @@
     --text-on-accent: #ffffff;
 
     --accent: #7fa8ff;
+    --menu-icon: #8ea2f7;
+    --menu-icon-on: #b9c6fb;
     --accent-fill: #2b63e0;
     --accent-fill-hover: #2456cc;
     --accent-soft: #1b2540;

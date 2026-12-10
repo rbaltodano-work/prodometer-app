@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
-import { PROGRESS_METHODS, type Id, type ProgressMethod, type ProjectDetail } from '../../domain/types';
+import { PROGRESS_METHODS, type Id, type ProjectDetail } from '../../domain/types';
 import { EmptyPage, ErrorNote, Field, Loading, ProgressBar, ProjectStatusBadge, Section, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL, PROGRESS_METHOD_LABEL, formatDate, plural } from '../../ui/format';
 import { ActivityList } from '../activity/ActivityPage';
@@ -14,6 +14,9 @@ import { ContextPanel } from '../context/ContextPanel';
 import { Board } from '../tasks/Board';
 import { ValuePanel } from '../value/ValuePanel';
 import { ProjectDialog } from './ProjectForm';
+import { Select } from '../../ui/Select';
+import { PROGRESS_METHOD_ICON, enumOptions } from '../../ui/icons';
+import { DatePicker } from '../../ui/DatePicker';
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -141,13 +144,11 @@ function ProgressSection({ detail }: { detail: ProjectDetail }) {
       <div className="form">
         <ProgressBar progress={detail.progress} />
         <Field label="How progress is worked out">
-          <select className="select" value={project.progressMethod} onChange={(e) => void act.run((c) => c.updateProject(project.id, { progressMethod: e.target.value as ProgressMethod }))}>
-            {PROGRESS_METHODS.map((m) => (
-              <option key={m} value={m}>
-                {PROGRESS_METHOD_LABEL[m]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={project.progressMethod}
+            options={enumOptions(PROGRESS_METHODS, PROGRESS_METHOD_LABEL, PROGRESS_METHOD_ICON)}
+            onChange={(progressMethod) => void act.run((c) => c.updateProject(project.id, { progressMethod }))}
+          />
         </Field>
         {project.progressMethod === 'manual' ? (
           <form
@@ -207,7 +208,7 @@ function MilestonesSection({ detail }: { detail: ProjectDetail }) {
       </ul>
       <form className="inline-form" style={{ marginTop: 'var(--space-3)' }} onSubmit={add}>
         <input className="input" aria-label="New milestone" placeholder="Add a milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <input className="input" style={{ flex: '0 0 140px' }} type="date" aria-label="Target date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+        <DatePicker style={{ flex: '0 0 200px' }} aria-label="Target date" value={targetDate} onChange={setTargetDate} />
         <input className="input" style={{ flex: '0 0 72px' }} type="number" min={1} max={100} aria-label="Weight" title="Weight: how much this milestone counts towards progress" value={weight} onChange={(e) => setWeight(e.target.value)} />
         <button className="button" type="submit" disabled={!title.trim()}>
           Add

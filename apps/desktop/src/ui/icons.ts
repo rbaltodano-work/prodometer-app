@@ -1,0 +1,152 @@
+// Icons for menu options, in one place so one meaning has one icon across the app
+// (design system: "Icons in menus"). Lucide outline icons; the sidebar uses the same ones
+// for Projects (FolderKanban) and Tasks (ListChecks).
+
+import {
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  BadgeCheck,
+  BookText,
+  Bot,
+  Briefcase,
+  Calendar1,
+  CalendarRange,
+  CalendarSync,
+  ChevronsDown,
+  ChevronsUp,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleDollarSign,
+  CircleDot,
+  CircleEllipsis,
+  CircleOff,
+  Clock,
+  Ellipsis,
+  Equal,
+  Eye,
+  FileText,
+  Flag,
+  FolderGit2,
+  FolderKanban,
+  Gauge,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Github,
+  Hammer,
+  Hand,
+  Handshake,
+  History,
+  Layers,
+  ListChecks,
+  Mail,
+  MessageSquare,
+  MessagesSquare,
+  Monitor,
+  Moon,
+  NotebookPen,
+  Pause,
+  PencilRuler,
+  Phone,
+  PiggyBank,
+  Pin,
+  Play,
+  Plug,
+  Receipt,
+  Repeat,
+  Rocket,
+  ShieldCheck,
+  SquarePen,
+  Sun,
+  Telescope,
+  TrendingUp,
+  User,
+  Users,
+  UserX,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
+import type { ActorKind, Cadence, Certainty, Channel, ContextCategory, Priority, ProgressMethod, ProjectStatus, TaskStatus, ValueCategory } from '../domain/types';
+import type { SelectOption } from './Select';
+
+/** "All …", "Any …", "Anyone": every option at once. */
+export const ALL_ICON = Layers;
+/** "None", "Not decided": no value. */
+export const NONE_ICON = CircleOff;
+
+// Kinds of thing
+export const WORKSPACE_ICON = Briefcase;
+export const PROJECT_ICON = FolderKanban;
+export const TASK_ICON = ListChecks;
+export const MILESTONE_ICON = Flag;
+export const REPOSITORY_ICON = FolderGit2;
+export const CONTEXT_ICON = BookText;
+export const VALUE_ICON = CircleDollarSign;
+export const REQUEST_ICON = MessagesSquare;
+export const MOVE_UP_ICON = ArrowUp;
+export const MOVE_DOWN_ICON = ArrowDown;
+
+export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = {
+  backlog: CircleDashed,
+  todo: Circle,
+  in_progress: CircleDot,
+  in_review: CircleEllipsis,
+  done: CircleCheck,
+};
+
+export const PRIORITY_ICON: Record<Priority, LucideIcon> = { low: ChevronsDown, medium: Equal, high: ChevronsUp, urgent: CircleAlert };
+
+export const PROJECT_STATUS_ICON: Record<ProjectStatus, LucideIcon> = {
+  planning: PencilRuler,
+  active: Play,
+  on_hold: Pause,
+  maintenance: Wrench,
+  completed: CircleCheck,
+  archived: Archive,
+};
+
+export const PROGRESS_METHOD_ICON: Record<ProgressMethod, LucideIcon> = { manual: Hand, milestones: MILESTONE_ICON, tasks: TASK_ICON };
+
+export const CONTEXT_CATEGORY_ICON: Record<ContextCategory, LucideIcon> = { persistent: Pin, working: NotebookPen, historical: History };
+
+export const VALUE_CATEGORY_ICON: Record<ValueCategory, LucideIcon> = {
+  vendor_quote: FileText,
+  recurring_vendor_cost: Repeat,
+  implementation_cost: Hammer,
+  internal_maintenance_cost: Wrench,
+  actual_internal_expense: Receipt,
+  cost_avoidance: ShieldCheck,
+  savings: PiggyBank,
+  revenue: TrendingUp,
+  hours_saved: Clock,
+  operational_improvement: Gauge,
+};
+
+export const CERTAINTY_ICON: Record<Certainty, LucideIcon> = { projected: Telescope, verified: BadgeCheck };
+
+export const CADENCE_ICON: Record<Cadence, LucideIcon> = { one_time: Calendar1, monthly: CalendarRange, annual: CalendarSync };
+
+export const CHANNEL_ICON: Record<Channel, LucideIcon> = {
+  in_person: Handshake,
+  email: Mail,
+  chat: MessageSquare,
+  phone: Phone,
+  meeting: Users,
+  other: Ellipsis,
+};
+
+export const ACTOR_ICON: Record<ActorKind, LucideIcon> = { human: User, agent: Bot, integration: Plug, system: Rocket };
+
+export const UNASSIGNED_ICON = UserX;
+export const THEME_ICON = { system: Monitor, light: Sun, dark: Moon } as const;
+export const ACCESS_ICON = { standard: SquarePen, read_only: Eye } as const;
+export const COMMIT_ICON = GitCommitHorizontal;
+export const PULL_REQUEST_ICON = GitPullRequest;
+export const GITHUB_ICON = Github;
+
+/** Options for every value of an enumeration, each with its label and icon. */
+export function enumOptions<T extends string>(values: readonly T[], labels: Record<T, string>, icons: Record<T, LucideIcon>): SelectOption<T>[] {
+  return values.map((value) => ({ value, label: labels[value], icon: icons[value] }));
+}

@@ -5,6 +5,8 @@ import { applyTheme, readTheme, saveTheme, type ThemeChoice } from '../../app/th
 import type { AgentCredential, Id, Workspace } from '../../domain/types';
 import { ErrorNote, Field, Section, fieldError } from '../../ui/components';
 import { formatDateTime, timeAgo } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import { ACCESS_ICON, THEME_ICON } from '../../ui/icons';
 
 export function SettingsPage() {
   return (
@@ -126,21 +128,20 @@ function Appearance() {
   return (
     <Section title="Appearance">
       <Field label="Theme">
-        <select
-          className="select"
+        <Select<ThemeChoice>
           style={{ maxWidth: 240 }}
           value={theme}
-          onChange={(e) => {
-            const choice = e.target.value as ThemeChoice;
+          options={[
+            { value: 'system', label: 'Follow the system', icon: THEME_ICON.system },
+            { value: 'light', label: 'Light', icon: THEME_ICON.light },
+            { value: 'dark', label: 'Dark', icon: THEME_ICON.dark },
+          ]}
+          onChange={(choice) => {
             setTheme(choice);
             saveTheme(choice);
             applyTheme(choice);
           }}
-        >
-          <option value="system">Follow the system</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
+        />
       </Field>
     </Section>
   );
@@ -227,10 +228,14 @@ function AgentAccess() {
               <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} required />
             </Field>
             <Field label="May">
-              <select className="select" value={access} onChange={(e) => setAccess(e.target.value as 'read_only' | 'standard')}>
-                <option value="standard">Read, claim tasks and report</option>
-                <option value="read_only">Read only</option>
-              </select>
+              <Select<'read_only' | 'standard'>
+                value={access}
+                options={[
+                  { value: 'standard', label: 'Read, claim tasks and report', icon: ACCESS_ICON.standard },
+                  { value: 'read_only', label: 'Read only', icon: ACCESS_ICON.read_only },
+                ]}
+                onChange={setAccess}
+              />
             </Field>
           </div>
           <fieldset style={{ border: 0, margin: 0, padding: 0 }}>

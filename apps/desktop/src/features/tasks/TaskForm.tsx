@@ -4,6 +4,9 @@ import { PRIORITIES, type Communication, type Id, type Priority, type Task } fro
 import type { TaskInput } from '../../services/client';
 import { Dialog, ErrorNote, Field, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import { PRIORITY_ICON, PROJECT_ICON, TASK_STATUS_ICON, enumOptions } from '../../ui/icons';
+import { DatePicker } from '../../ui/DatePicker';
 
 type StartStatus = NonNullable<TaskInput['status']>;
 
@@ -46,13 +49,7 @@ export function NewTaskDialog({ projectId, from, onClose, onCreated }: { project
       ) : (
         <form className="form" onSubmit={submit}>
           <Field label="Project" error={fieldError(act.error, 'projectId')}>
-            <select className="select" value={chosen} onChange={(e) => setProject(e.target.value)}>
-              {(projects.data ?? []).map(({ project: p }) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <Select value={chosen} options={(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))} onChange={setProject} />
           </Field>
           <Field label="Title" error={fieldError(act.error, 'title')}>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus required />
@@ -65,25 +62,13 @@ export function NewTaskDialog({ projectId, from, onClose, onCreated }: { project
           </Field>
           <div className="form-row">
             <Field label="Column">
-              <select className="select" value={status} onChange={(e) => setStatus(e.target.value as StartStatus)}>
-                {START_STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+              <Select value={status} options={START_STATUSES.map((s) => ({ ...s, icon: TASK_STATUS_ICON[s.value] }))} onChange={setStatus} />
             </Field>
             <Field label="Priority">
-              <select className="select" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORITY_LABEL[p]}
-                  </option>
-                ))}
-              </select>
+              <Select value={priority} options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)} onChange={setPriority} />
             </Field>
             <Field label="Due date" error={fieldError(act.error, 'dueDate')}>
-              <input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <DatePicker value={dueDate} onChange={setDueDate} />
             </Field>
           </div>
           <ErrorNote error={act.error} fields={['projectId', 'title', 'dueDate']} />

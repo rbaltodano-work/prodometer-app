@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Activity, FolderKanban, Inbox, LayoutDashboard, ListChecks, Settings, type LucideIcon } from 'lucide-react';
 import { ActivityPage } from '../features/activity/ActivityPage';
 import { CaptureDialog } from '../features/communications/Communications';
 import { InboxPage } from '../features/inbox/InboxPage';
@@ -12,14 +13,16 @@ import { TasksPage } from '../features/tasks/TasksPage';
 import { EmptyPage } from '../ui/components';
 import { useAct, useLoad } from './client';
 import { href, hrefWithQuery, navigate, setQuery, useRoute, type Route } from './router';
+import { Select } from '../ui/Select';
+import { WORKSPACE_ICON } from '../ui/icons';
 
-const NAV: Array<{ label: string; path: string; segment: string }> = [
-  { label: 'Overview', path: '/', segment: '' },
-  { label: 'Projects', path: '/projects', segment: 'projects' },
-  { label: 'Tasks', path: '/tasks', segment: 'tasks' },
-  { label: 'Activity', path: '/activity', segment: 'activity' },
-  { label: 'Inbox', path: '/inbox', segment: 'inbox' },
-  { label: 'Settings', path: '/settings', segment: 'settings' },
+const NAV: Array<{ label: string; path: string; segment: string; icon: LucideIcon }> = [
+  { label: 'Overview', path: '/', segment: '', icon: LayoutDashboard },
+  { label: 'Projects', path: '/projects', segment: 'projects', icon: FolderKanban },
+  { label: 'Tasks', path: '/tasks', segment: 'tasks', icon: ListChecks },
+  { label: 'Activity', path: '/activity', segment: 'activity', icon: Activity },
+  { label: 'Inbox', path: '/inbox', segment: 'inbox', icon: Inbox },
+  { label: 'Settings', path: '/settings', segment: 'settings', icon: Settings },
 ];
 
 function page(route: Route): ReactNode {
@@ -68,6 +71,7 @@ export function App() {
 
   const navLinks = NAV.map((item) => (
     <a key={item.path} className="nav-item" href={href(item.path)} aria-current={current === item.segment && !onProjectPage ? 'page' : undefined}>
+      <item.icon className="nav-icon" aria-hidden="true" />
       {item.label}
       {item.segment === 'inbox' && openCount > 0 ? (
         <span className="count count-attention" aria-label={`${openCount} open ${openCount === 1 ? 'item' : 'items'}`}>
@@ -91,23 +95,12 @@ export function App() {
             <span className="workspace-mark" aria-hidden="true">
               {(active?.name ?? '?').slice(0, 1).toUpperCase()}
             </span>
-            <select
-              className="select"
+            <Select
               aria-label="Workspace"
               value={workspaces.data?.activeId ?? ''}
-              onChange={(event) => {
-                const id = event.target.value;
-                void act.run((c) => c.switchWorkspace(id), () => navigate('/'));
-              }}
-            >
-              {(workspaces.data?.workspaces ?? [])
-                .filter((w) => w.archivedAt === null)
-                .map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-            </select>
+              options={(workspaces.data?.workspaces ?? []).filter((w) => w.archivedAt === null).map((w) => ({ value: w.id, label: w.name, icon: WORKSPACE_ICON }))}
+              onChange={(id) => void act.run((c) => c.switchWorkspace(id), () => navigate('/'))}
+            />
           </div>
 
           <ul className="nav">

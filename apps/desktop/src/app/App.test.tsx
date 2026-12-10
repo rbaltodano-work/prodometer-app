@@ -77,7 +77,8 @@ describe('board', () => {
     const task = await client.createTask({ projectId: project.id, title: 'Boundary snapping' });
     renderApp(client, '#/tasks');
 
-    await user.selectOptions(await screen.findByLabelText('Move ATLAS-1'), 'in_progress');
+    await user.click(await screen.findByLabelText('Move ATLAS-1'));
+    await user.click(screen.getByRole('option', { name: 'To In Progress' }));
 
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'In Progress, 1 task' })).getByText('Boundary snapping')).toBeTruthy());
     expect(screen.getByRole('region', { name: 'Backlog, 0 tasks' })).toBeTruthy();
@@ -91,7 +92,8 @@ describe('board', () => {
     await client.createTask({ projectId: project.id, title: 'Second' });
     renderApp(client, `#/projects/${project.id}/tasks`);
 
-    await user.selectOptions(await screen.findByLabelText('Move ATLAS-2'), 'up');
+    await user.click(await screen.findByLabelText('Move ATLAS-2'));
+    await user.click(screen.getByRole('option', { name: 'Up one' }));
     await waitFor(async () => expect((await client.listTasks()).map((t) => t.title)).toEqual(['Second', 'First']));
 
     await user.type(screen.getByLabelText('Find a task'), 'first');
@@ -107,6 +109,30 @@ describe('board', () => {
 
     const column = await screen.findByRole('region', { name: 'In Progress, 1 task' });
     expect(within(column).getByText('Blocked')).toBeTruthy();
+  });
+});
+
+describe('overview', () => {
+  it('shows the three open tasks due soonest as board cards that open and move', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    await client.createTask({ projectId: project.id, title: 'No date' });
+    await client.createTask({ projectId: project.id, title: 'Due fourth', dueDate: '2031-04-04' });
+    await client.createTask({ projectId: project.id, title: 'Due second', dueDate: '2031-02-02' });
+    await client.createTask({ projectId: project.id, title: 'Due first', dueDate: '2031-01-01' });
+    await client.createTask({ projectId: project.id, title: 'Due third', dueDate: '2031-03-03' });
+    renderApp(client);
+
+    const widget = await screen.findByRole('region', { name: 'Due soonest' });
+    await waitFor(() => expect(within(widget).getAllByRole('button', { name: /^Due/ }).map((b) => b.textContent)).toEqual(['Due first', 'Due second', 'Due third']));
+
+    await user.click(within(widget).getByLabelText('Move ATLAS-4'));
+    expect(screen.queryByRole('option', { name: 'Up one' })).toBeNull();
+    await user.click(screen.getByRole('option', { name: 'To In Progress' }));
+    await waitFor(async () => expect((await client.listTasks()).find((t) => t.title === 'Due first')?.status).toBe('in_progress'));
+
+    await user.click(within(widget).getByRole('button', { name: 'Due second' }));
+    await screen.findByRole('dialog');
   });
 });
 
@@ -206,11 +232,12 @@ describe('workspaces', () => {
   it('shows nothing from one workspace in another', async () => {
     const user = userEvent.setup();
     const { client } = await withProject();
-    const other = await client.createWorkspace('Personal projects');
+    await client.createWorkspace('Personal projects');
     renderApp(client, '#/projects');
 
     await screen.findByRole('cell', { name: /Parcel Atlas/ });
-    await user.selectOptions(screen.getByLabelText('Workspace'), other.id);
+    await user.click(screen.getByLabelText('Workspace'));
+    await user.click(screen.getByRole('option', { name: 'Personal projects' }));
 
     await screen.findByText('This workspace has no projects yet');
     expect(screen.queryByText('Parcel Atlas')).toBeNull();

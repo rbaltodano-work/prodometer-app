@@ -11,6 +11,8 @@ import { CONTEXT_CATEGORIES, type ContextCategory, type ContextProposal, type Co
 import { Dialog, ErrorNote, Field, Loading, Section, fieldError } from '../../ui/components';
 import { diffLines, diffSummary } from '../../ui/diff';
 import { CONTEXT_CATEGORY_HELP, CONTEXT_CATEGORY_LABEL, timeAgo } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import { CONTEXT_CATEGORY_ICON, enumOptions } from '../../ui/icons';
 
 export function DiffView({ before, after }: { before: string; after: string }) {
   const diff = diffLines(before, after);
@@ -121,13 +123,7 @@ function RecordDialog({ projectId, record, category, onClose }: { projectId: Id;
       <form className="form" onSubmit={submit}>
         {record ? null : (
           <Field label="Kind" hint={CONTEXT_CATEGORY_HELP[kind]}>
-            <select className="select" value={kind} onChange={(e) => setKind(e.target.value as ContextCategory)}>
-              {CONTEXT_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {CONTEXT_CATEGORY_LABEL[c]}
-                </option>
-              ))}
-            </select>
+            <Select value={kind} options={enumOptions(CONTEXT_CATEGORIES, CONTEXT_CATEGORY_LABEL, CONTEXT_CATEGORY_ICON)} onChange={setKind} />
           </Field>
         )}
         <Field label="Title" error={fieldError(act.error, 'title')}>

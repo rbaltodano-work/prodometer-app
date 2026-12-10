@@ -1,20 +1,21 @@
 // The Overview answers, in one screen: what exists, what needs me, what are the agents
 // doing, what happened, and what is it worth. Every list says how it was produced.
 
-import { useState } from 'react';
-import { useLoad } from '../../app/client';
-import { href, hrefWithQuery, navigate, useRoute } from '../../app/router';
-import { ErrorNote, Loading, ReasonBadges, SessionBadge } from '../../ui/components';
+import { useMemo, useState } from 'react';
+import { useAct, useLoad } from '../../app/client';
+import { href, navigate, setQuery, useRoute } from '../../app/router';
+import type { Task } from '../../domain/types';
+import { ErrorNote, Loading, SessionBadge } from '../../ui/components';
 import { plural } from '../../ui/format';
 import { ActivityRows } from '../activity/ActivityPage';
 import { lastReported } from '../agents/AgentsPanel';
 import { NotificationRows } from '../inbox/InboxPage';
 import { ProjectDialog } from '../projects/ProjectForm';
+import { TaskCardFace, type MoveChoice } from '../tasks/TaskCard';
 import { FirstProject, ProjectTable } from '../projects/ProjectsPage';
 import { ValueFigures } from '../value/ValuePanel';
 
 export function OverviewPage() {
-  const route = useRoute();
   const overview = useLoad(['overview'], (c) => c.getOverview());
   const [creating, setCreating] = useState(false);
   const data = overview.data;
@@ -57,39 +58,19 @@ export function OverviewPage() {
               </div>
             </section>
 
-            <section className="widget" aria-labelledby="w-priorities">
+            <section className="widget widget-wide" aria-labelledby="w-due">
               <div className="widget-header">
-                <h2 className="widget-title" id="w-priorities">
-                  Priorities
+                <h2 className="widget-title" id="w-due">
+                  Due soonest
                 </h2>
                 <a className="link" href={href('/tasks')}>
                   Board
                 </a>
               </div>
               <div className="widget-body">
-                {data.priorities.length === 0 ? <div className="empty">Nothing is in review, blocked, overdue, urgent or due within a week.</div> : null}
-                <ul className="rows">
-                  {data.priorities.map((item) => (
-                    <li key={item.task.id}>
-                      <a className="row" href={hrefWithQuery(route, { task: item.task.id })}>
-                        <span className="task-id">{item.task.displayId}</span>
-                        <div className="row-main">
-                          <div className="row-title wrap">{item.task.title}</div>
-                          <div className="row-sub">
-                            {item.projectName}
-                            {item.task.isBlocked && item.task.blockedReason ? ` · ${item.task.blockedReason}` : ''}
-                            {item.task.status === 'in_review' ? ` · submitted by ${item.task.assignee?.kind === 'agent' ? item.task.assignee.agentName : 'you'}` : ''}
-                          </div>
-                        </div>
-                        <div className="row-meta">
-                          <ReasonBadges reasons={item.reasons} />
-                        </div>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+                <DueSoonest />
               </div>
-              <div className="widget-note">Ranked by fixed rules: review, blocked, overdue, urgent, due within 7 days, high priority.</div>
+              <div className="widget-note">The three open tasks with the earliest due dates, overdue first. Tasks without a due date are not shown.</div>
             </section>
 
             <section className="widget" aria-labelledby="w-inbox">
@@ -139,7 +120,7 @@ export function OverviewPage() {
               <div className="widget-note">Status is what each agent reported. Houston does not observe agents directly.</div>
             </section>
 
-            <section className="widget" aria-labelledby="w-activity">
+            <section className="widget widget-wide" aria-labelledby="w-activity">
               <div className="widget-header">
                 <h2 className="widget-title" id="w-activity">
                   Recent activity
@@ -171,6 +152,54 @@ export function OverviewPage() {
       </div>
 
       {creating ? <ProjectDialog onClose={() => setCreating(false)} onSaved={(saved) => navigate(`/projects/${saved.project.id}`)} /> : null}
+    </>
+  );
+}
+
+const DUE_SOONEST_COUNT = 3;
+
+/**
+ * The open tasks due soonest, drawn with the board's own card. Opening and the Move menu
+ * do what they do on the board. They are ordered by due date, not by place in a column,
+ * so the menu offers no "Up one" or "Down one", and there is no column to drag them to.
+ */
+function DueSoonest() {
+  const route = useRoute();
+  const act = useAct();
+  // The same read as the workspace board, so both show the same tasks.
+  const tasks = useLoad(['tasks', 'all'], (c) => c.listTasks({}));
+  const projects = useLoad(['projects', 'active'], (c) => c.listProjects());
+  const projectNames = useMemo(() => new Map((projects.data ?? []).map(({ project }) => [project.id, project.name])), [projects.data]);
+
+  const soonest = useMemo(
+    () =>
+      (tasks.data ?? [])
+        .filter((task): task is Task & { dueDate: string } => task.status !== 'done' && task.dueDate !== null)
+        // A stable sort: tasks due the same day keep their board order.
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+        .slice(0, DUE_SOONEST_COUNT),
+    [tasks.data],
+  );
+
+  function move(task: Task, choice: MoveChoice) {
+    if (choice === 'up' || choice === 'down' || choice === task.status) return;
+    void act.run((c) => c.moveTask(task.id, { status: choice }));
+  }
+
+  if (tasks.isPending) return <Loading what="tasks" />;
+  if (tasks.error) return <ErrorNote error={tasks.error} />;
+
+  return (
+    <>
+      <ErrorNote error={act.error} />
+      {soonest.length === 0 ? <div className="empty">No open task has a due date.</div> : null}
+      <ul className="due-cards">
+        {soonest.map((task) => (
+          <li key={task.id} className="card card-still">
+            <TaskCardFace task={task} projectName={projectNames.get(task.projectId) ?? null} onOpen={() => setQuery(route, { task: task.id })} onMove={(choice) => move(task, choice)} />
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

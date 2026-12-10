@@ -3,6 +3,9 @@ import { useAct } from '../../app/client';
 import { PRIORITIES, PROJECT_STATUSES, type Priority, type Project, type ProjectDetail, type ProjectStatus } from '../../domain/types';
 import { Dialog, ErrorNote, Field, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import { PRIORITY_ICON, PROJECT_STATUS_ICON, enumOptions } from '../../ui/icons';
+import { DatePicker } from '../../ui/DatePicker';
 
 /** A short identifier suggested from the name: "Parcel Atlas" gives "PA", "Atlas" gives "ATLAS". */
 export function suggestKey(name: string): string {
@@ -65,28 +68,16 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
         </Field>
         <div className="form-row">
           <Field label="Status">
-            <select className="select" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}>
-              {PROJECT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {PROJECT_STATUS_LABEL[s]}
-                </option>
-              ))}
-            </select>
+            <Select value={status} options={enumOptions(PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_ICON)} onChange={setStatus} />
           </Field>
           <Field label="Priority">
-            <select className="select" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_LABEL[p]}
-                </option>
-              ))}
-            </select>
+            <Select value={priority} options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)} onChange={setPriority} />
           </Field>
           <Field label="Start" error={fieldError(act.error, 'startDate')}>
-            <input className="input" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            <DatePicker value={startDate} onChange={setStartDate} />
           </Field>
           <Field label="Target" error={fieldError(act.error, 'targetDate')}>
-            <input className="input" type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+            <DatePicker min={startDate} value={targetDate} onChange={setTargetDate} />
           </Field>
         </div>
         {act.error?.code === 'conflict' && project ? (

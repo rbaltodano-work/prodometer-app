@@ -6,18 +6,22 @@ import { useLoad } from '../../app/client';
 import type { ActivityEvent, ActivityFilter, ActorKind, Id } from '../../domain/types';
 import { ErrorNote, Loading } from '../../ui/components';
 import { SOURCE_LABEL, formatDateTime, timeAgo } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import type { LucideIcon } from 'lucide-react';
+import { ACTOR_ICON, ALL_ICON, COMMIT_ICON, CONTEXT_ICON, GITHUB_ICON, PROJECT_ICON, REQUEST_ICON, TASK_ICON, VALUE_ICON } from '../../ui/icons';
+import { DatePicker } from '../../ui/DatePicker';
 
 const PAGE = 50;
 
-const KINDS: Array<{ prefix: string; label: string }> = [
-  { prefix: 'task.', label: 'Tasks' },
-  { prefix: 'project.', label: 'Projects' },
-  { prefix: 'context.', label: 'Context' },
-  { prefix: 'agent.', label: 'Agents' },
-  { prefix: 'git.', label: 'Git' },
-  { prefix: 'github.', label: 'GitHub' },
-  { prefix: 'value.', label: 'Business value' },
-  { prefix: 'communication.', label: 'Requests' },
+const KINDS: Array<{ prefix: string; label: string; icon: LucideIcon }> = [
+  { prefix: 'task.', label: 'Tasks', icon: TASK_ICON },
+  { prefix: 'project.', label: 'Projects', icon: PROJECT_ICON },
+  { prefix: 'context.', label: 'Context', icon: CONTEXT_ICON },
+  { prefix: 'agent.', label: 'Agents', icon: ACTOR_ICON.agent },
+  { prefix: 'git.', label: 'Git', icon: COMMIT_ICON },
+  { prefix: 'github.', label: 'GitHub', icon: GITHUB_ICON },
+  { prefix: 'value.', label: 'Business value', icon: VALUE_ICON },
+  { prefix: 'communication.', label: 'Requests', icon: REQUEST_ICON },
 ];
 
 export function who(event: Pick<ActivityEvent, 'source' | 'actorLabel'>): string {
@@ -69,32 +73,33 @@ export function ActivityList({ projectId }: { projectId?: Id }) {
     <div>
       <div className="toolbar" role="search" aria-label="Filter activity">
         {projectId ? null : (
-          <select className="select" aria-label="Project" value={project} onChange={(e) => reset(setProject)(e.target.value)}>
-            <option value="">All projects</option>
-            {(projects.data ?? []).map(({ project: p }) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="Project"
+            value={project}
+            options={[{ value: '', label: 'All projects', icon: ALL_ICON }, ...(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))]}
+            onChange={reset(setProject)}
+          />
         )}
-        <select className="select" aria-label="Who" value={source} onChange={(e) => reset(setSource)(e.target.value as ActorKind | '')}>
-          <option value="">Anyone</option>
-          <option value="human">You</option>
-          <option value="agent">Agents</option>
-          <option value="integration">Integrations</option>
-          <option value="system">Houston</option>
-        </select>
-        <select className="select" aria-label="Kind of event" value={prefix} onChange={(e) => reset(setPrefix)(e.target.value)}>
-          <option value="">Every kind</option>
-          {KINDS.map((kind) => (
-            <option key={kind.prefix} value={kind.prefix}>
-              {kind.label}
-            </option>
-          ))}
-        </select>
-        <input className="input" type="date" aria-label="From date" value={from} onChange={(e) => reset(setFrom)(e.target.value)} />
-        <input className="input" type="date" aria-label="To date" value={to} onChange={(e) => reset(setTo)(e.target.value)} />
+        <Select<ActorKind | ''>
+          aria-label="Who"
+          value={source}
+          options={[
+            { value: '', label: 'Anyone', icon: ALL_ICON },
+            { value: 'human', label: 'You', icon: ACTOR_ICON.human },
+            { value: 'agent', label: 'Agents', icon: ACTOR_ICON.agent },
+            { value: 'integration', label: 'Integrations', icon: ACTOR_ICON.integration },
+            { value: 'system', label: 'Houston', icon: ACTOR_ICON.system },
+          ]}
+          onChange={reset(setSource)}
+        />
+        <Select
+          aria-label="Kind of event"
+          value={prefix}
+          options={[{ value: '', label: 'Every kind', icon: ALL_ICON }, ...KINDS.map((kind) => ({ value: kind.prefix, label: kind.label, icon: kind.icon }))]}
+          onChange={reset(setPrefix)}
+        />
+        <DatePicker aria-label="From date" max={to} value={from} onChange={reset(setFrom)} />
+        <DatePicker aria-label="To date" min={from} value={to} onChange={reset(setTo)} />
       </div>
 
       <ErrorNote error={page.error} />

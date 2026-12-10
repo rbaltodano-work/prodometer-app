@@ -10,6 +10,9 @@ import { VALUE_CATEGORIES, type Cadence, type Certainty, type Id, type ValueCate
 import type { ValueEntryInput } from '../../services/client';
 import { Dialog, ErrorNote, Field, Loading, Section, fieldError } from '../../ui/components';
 import { CADENCE_LABEL, VALUE_CATEGORY_LABEL, formatDate, formatHours, formatMoney, parseMoney, plural, todayIso } from '../../ui/format';
+import { Select } from '../../ui/Select';
+import { CADENCE_ICON, CERTAINTY_ICON, VALUE_CATEGORY_ICON, enumOptions } from '../../ui/icons';
+import { DatePicker } from '../../ui/DatePicker';
 
 export function ValueFigures({ summary }: { summary: ValueSummary }) {
   const currencies = Object.entries(summary.byCurrency);
@@ -117,19 +120,17 @@ function EntryDialog({ projectId, entry, onClose }: { projectId: Id; entry?: Val
       <form className="form" onSubmit={submit}>
         <div className="form-row">
           <Field label="What it is">
-            <select className="select" value={category} onChange={(e) => setCategory(e.target.value as ValueCategory)}>
-              {VALUE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {VALUE_CATEGORY_LABEL[c]}
-                </option>
-              ))}
-            </select>
+            <Select value={category} options={enumOptions(VALUE_CATEGORIES, VALUE_CATEGORY_LABEL, VALUE_CATEGORY_ICON)} onChange={setCategory} />
           </Field>
           <Field label="How sure">
-            <select className="select" value={certainty} onChange={(e) => setCertainty(e.target.value as Certainty)}>
-              <option value="projected">Projected (an estimate)</option>
-              <option value="verified">Verified (there is evidence)</option>
-            </select>
+            <Select<Certainty>
+              value={certainty}
+              options={[
+                { value: 'projected', label: 'Projected', note: 'An estimate', icon: CERTAINTY_ICON.projected },
+                { value: 'verified', label: 'Verified', note: 'There is evidence', icon: CERTAINTY_ICON.verified },
+              ]}
+              onChange={setCertainty}
+            />
           </Field>
         </div>
         <Field label="Description" error={fieldError(act.error, 'label')}>
@@ -152,22 +153,16 @@ function EntryDialog({ projectId, entry, onClose }: { projectId: Id; entry?: Val
               </>
             )}
             <Field label="How often">
-              <select className="select" value={cadence} onChange={(e) => setCadence(e.target.value as Cadence)}>
-                {(Object.keys(CADENCE_LABEL) as Cadence[]).map((c) => (
-                  <option key={c} value={c}>
-                    {CADENCE_LABEL[c]}
-                  </option>
-                ))}
-              </select>
+              <Select value={cadence} options={enumOptions(Object.keys(CADENCE_LABEL) as Cadence[], CADENCE_LABEL, CADENCE_ICON)} onChange={setCadence} />
             </Field>
           </div>
         )}
         <div className="form-row">
           <Field label="From" error={fieldError(act.error, 'periodStart')}>
-            <input className="input" type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} />
+            <DatePicker value={periodStart} onChange={setPeriodStart} />
           </Field>
           <Field label="Until" error={fieldError(act.error, 'periodEnd')}>
-            <input className="input" type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
+            <DatePicker min={periodStart} value={periodEnd} onChange={setPeriodEnd} />
           </Field>
           {cadence === 'one_time' || isQualitative ? null : (
             <Field label="Yearly increase, %" error={fieldError(act.error, 'escalationBps')}>
@@ -223,9 +218,9 @@ export function ValuePanel({ projectId }: { projectId: Id }) {
         note="Projected and verified amounts are never added together. A vendor quote is a comparison, not a saving. Recurring figures count once for each whole month or year inside the period."
         actions={
           <div className="inline-form">
-            <input className="input" type="date" aria-label="Period start" value={start} onChange={(e) => setStart(e.target.value)} />
+            <DatePicker aria-label="Period start" value={start} onChange={setStart} />
             <span className="faint">to</span>
-            <input className="input" type="date" aria-label="Period end" value={end} onChange={(e) => setEnd(e.target.value)} />
+            <DatePicker aria-label="Period end" min={start} value={end} onChange={setEnd} />
           </div>
         }
       >

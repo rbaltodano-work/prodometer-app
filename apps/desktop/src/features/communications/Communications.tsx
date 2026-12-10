@@ -8,6 +8,8 @@ import { CHANNELS, type Channel, type Communication, type Id } from '../../domai
 import { Dialog, ErrorNote, Field, Loading, fieldError } from '../../ui/components';
 import { CHANNEL_LABEL, timeAgo } from '../../ui/format';
 import { NewTaskDialog } from '../tasks/TaskForm';
+import { Select } from '../../ui/Select';
+import { CHANNEL_ICON, NONE_ICON, PROJECT_ICON, enumOptions } from '../../ui/icons';
 
 export function CaptureDialog({ projectId, onClose }: { projectId?: Id | undefined; onClose: () => void }) {
   const act = useAct();
@@ -32,26 +34,13 @@ export function CaptureDialog({ projectId, onClose }: { projectId?: Id | undefin
         </Field>
         <div className="form-row">
           <Field label="How">
-            <select className="select" value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
-              {CHANNELS.map((c) => (
-                <option key={c} value={c}>
-                  {CHANNEL_LABEL[c]}
-                </option>
-              ))}
-            </select>
+            <Select value={channel} options={enumOptions(CHANNELS, CHANNEL_LABEL, CHANNEL_ICON)} onChange={setChannel} />
           </Field>
           <Field label="Who" hint="A role is enough.">
             <input className="input" value={counterpart} onChange={(e) => setCounterpart(e.target.value)} />
           </Field>
           <Field label="Project">
-            <select className="select" value={project} onChange={(e) => setProject(e.target.value)}>
-              <option value="">Not decided</option>
-              {(projects.data ?? []).map(({ project: p }) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <Select value={project} options={[{ value: '', label: 'Not decided', icon: NONE_ICON }, ...(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))]} onChange={setProject} />
           </Field>
         </div>
         <Field label="Details">

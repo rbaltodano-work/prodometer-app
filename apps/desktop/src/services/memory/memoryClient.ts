@@ -771,9 +771,9 @@ export class MemoryClient implements HoustonClient {
     const above = neighbour(placement.aboveTaskId);
     const below = neighbour(placement.belowTaskId);
     let rank: string;
-    if (above && below && above.rank < below.rank) rank = rankBetween(above.rank, below.rank);
-    else if (above) {
-      // The view may be out of date: place directly after `above`, before whatever follows it now.
+    if (above) {
+      // Directly below `above`, before whatever follows it now. When the view is current
+      // that is `below`; when it is out of date this still puts the task where it was dropped.
       const next = this.data().tasks.filter((t) => t.status === to && t.id !== id && t.rank > above.rank).map((t) => t.rank).sort()[0] ?? null;
       rank = rankBetween(above.rank, next);
     } else if (below) {
