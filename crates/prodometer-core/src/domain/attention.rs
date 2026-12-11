@@ -12,7 +12,8 @@ use super::task::{Priority, TaskStatus};
 /// Tasks due within this many days count as "due soon".
 pub const DUE_SOON_DAYS: i64 = 7;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AttentionReason {
     /// Waiting for the human to review. Weight 50.
     AwaitingReview,

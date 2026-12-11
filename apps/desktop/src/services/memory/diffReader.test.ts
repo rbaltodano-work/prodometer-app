@@ -27,7 +27,9 @@ describe('openDiffReader', () => {
     );
     expect(await reader!.diff('ws-1', 'repo-1')).toEqual(folderDiff({ state: 'no_upstream', checkedAt: 3, message: 'No upstream.' }));
     expect(saved).toBe(1);
-    expect(urls[1]).toBe('/__prodometer/git-diff?workspace=ws-1&repository=repo-1');
+    expect(urls[1]).toBe('/__prodometer/git-diff?workspace=ws-1&repository=repo-1&source=upstream');
+    await reader!.diff('ws-1', 'repo-1', { source: 'commit', commit: 'abc1234', ignoreWhitespace: true });
+    expect(urls[2]).toBe('/__prodometer/git-diff?workspace=ws-1&repository=repo-1&source=commit&commit=abc1234&ignoreWhitespace=1');
   });
 
   it('answers with an error state, not a failure, when the server refuses or stops', async () => {
@@ -46,13 +48,16 @@ describe('openDiffReader', () => {
 describe('repositoryDiff', () => {
   it('asks the reader for the active workspace and says the diff is available', async () => {
     const asked: string[][] = [];
-    const diffs: DiffReader = { diff: async (ws, repo) => (asked.push([ws, repo]), folderDiff({ state: 'ok', checkedAt: 1, base: 'origin/main' })) };
+    const diffs: DiffReader = { diff: async (ws, repo, request) => (asked.push([ws, repo, request?.source ?? '']), folderDiff({ state: 'ok', checkedAt: 1, base: 'origin/main' })) };
     const client = new MemoryClient({ diffs });
     const { project } = await client.createProject({ name: 'Parcel Atlas', key: 'ATLAS' });
     const repository = await client.addRepository(project.id, { name: 'web', localPath: '/work/atlas-web' });
     expect((await client.capabilities()).repositoryDiff).toBe(true);
     expect(await client.repositoryDiff(repository.id)).toMatchObject({ repositoryId: repository.id, state: 'ok', base: 'origin/main' });
-    expect(asked).toEqual([[(await client.listWorkspaces()).activeId, repository.id]]);
+    expect(asked).toEqual([[(await client.listWorkspaces()).activeId, repository.id, 'upstream']]);
+    await client.repositoryDiff(repository.id, { source: 'branch' });
+    expect(asked[1]![2]).toBe('branch');
+    await expect(client.repositoryDiff(repository.id, { source: 'commit', commit: '--x' })).rejects.toMatchObject({ code: 'invalid_input' });
   });
 
   it('says why without a folder or a reader', async () => {

@@ -45,7 +45,8 @@ pub struct DeclaredScope {
     pub segments: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OverlapCertainty {
     /// Same repository and one path contains the other.
     Declared,
@@ -53,9 +54,12 @@ pub enum OverlapCertainty {
     Possible,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScopeOverlap {
+    #[serde(rename = "firstSessionId")]
     pub first_session: String,
+    #[serde(rename = "secondSessionId")]
     pub second_session: String,
     /// The more specific of the two paths, joined with `/`. Empty means the repository root.
     pub path: String,
@@ -104,6 +108,31 @@ pub fn find_overlaps(scopes: &[DeclaredScope]) -> Vec<ScopeOverlap> {
         }
     }
     overlaps
+}
+
+/// Does a declared scope contain `path` (a repository-relative file path)? A scope names a
+/// file or a folder; the empty scope is the whole repository.
+pub fn covers(scope: &[String], path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty() && *s != ".").collect();
+    scope.len() <= segments.len() && scope.iter().zip(&segments).all(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
+/// The paths, of those changed in `repository_id` (when known), that none of the scopes
+/// declared for that repository contains. A scope that names no repository counts for every
+/// one. Advisory, like everything here: it compares a claim with what Git recorded.
+pub fn outside_scopes(
+    paths: &[String],
+    scopes: &[DeclaredScope],
+    repository_id: Option<&str>,
+) -> Vec<String> {
+    let relevant: Vec<&DeclaredScope> = scopes
+        .iter()
+        .filter(|s| match (&s.repository_id, repository_id) {
+            (Some(declared), Some(changed)) => declared == changed,
+            _ => true,
+        })
+        .collect();
+    paths.iter().filter(|p| !relevant.iter().any(|s| covers(&s.segments, p))).cloned().collect()
 }
 
 #[cfg(test)]
@@ -191,5 +220,21 @@ mod tests {
         // to the same reported path apart from case.
         assert!(found.iter().all(|o| o.first_session == "s1" && o.second_session == "s2"));
         assert!(found.len() <= 2);
+    }
+
+    #[test]
+    fn changed_files_outside_the_declared_scope_are_found() {
+        let scopes = vec![scope("s1", Some("r1"), "src/map/"), scope("s1", None, "docs")];
+        let paths: Vec<String> = ["src/map/a.rs", "SRC/Map/b.rs", "src/mapper.rs", "docs/x.md", "README.md"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(outside_scopes(&paths, &scopes, Some("r1")), ["src/mapper.rs", "README.md"]);
+        assert_eq!(
+            outside_scopes(&paths, &scopes, Some("r2")),
+            ["src/map/a.rs", "SRC/Map/b.rs", "src/mapper.rs", "README.md"],
+            "another repository's scope does not count"
+        );
+        assert!(outside_scopes(&paths, &[scope("s1", None, ".")], None).is_empty(), "the whole repository");
+        assert!(covers(&[], "anything/at/all"));
     }
 }

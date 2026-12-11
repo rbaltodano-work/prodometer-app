@@ -19,7 +19,7 @@ see [STATUS.md](STATUS.md). For why each choice was made, see the [decision reco
 │          └────────────┬──────────────┘                        │
 │   prodometer-core                                                │
 │     services(Actor, input)  → domain rules → persistence      │
-│     git · github · context files · credentials                │
+│     git · gh · context files · credentials                    │
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -28,12 +28,12 @@ see [STATUS.md](STATUS.md). For why each choice was made, see the [decision reco
 | Layer | Lives in | May depend on |
 |---|---|---|
 | Presentation | `apps/desktop/src` (React) | `ProdometerClient` interface only |
-| Client transport | `apps/desktop/src/services` | Tauri IPC today; HTTP later |
-| Adapters | `apps/desktop/src-tauri`, `crates/prodometer-mcp` | Services |
+| Client transport | `apps/desktop/src/services/rpc` | Tauri IPC; a local development bridge |
+| Adapters | `crates/prodometer-app` (`rpc.rs`, `mcp.rs`), hosted by `apps/desktop/src-tauri` | Services |
 | Application services | `prodometer-core` | Domain, persistence, integrations |
 | Domain | `prodometer-core::domain` | Nothing. No I/O, no clock. |
 | Persistence | `prodometer-core` + `migrations/` | SQLite |
-| Integrations | `prodometer-core` | `git` CLI, GitHub REST, OS credential store |
+| Integrations | `prodometer-core` | `git` CLI, GitHub CLI (`gh`), OS credential store |
 
 Two rules hold the design together:
 
@@ -102,18 +102,42 @@ an agent to a connection. `register_agent_session` returns a session id that the
 back as an argument; the core checks on every call that the session belongs to the
 credential presenting it.
 
-**Open question.** The official Rust SDK (`rmcp`) exposes its HTTP server as a Tower
-service, so middleware can verify the bearer token. How a tool handler then reads the
-verified identity has not been confirmed against the SDK. This is the first thing to prove
-when the MCP adapter is built. The fallback is a small hand-written JSON-RPC dispatcher.
+**Decided (2026-12-10).** The endpoint is a small hand-written JSON-RPC dispatcher
+(`crates/prodometer-app/src/mcp.rs`) on a synchronous local HTTP server (`http.rs`), not the
+`rmcp` SDK: the bearer token is verified before any tool runs and the resulting `Actor` is
+passed straight to the service, so there was no question of how a handler learns its caller.
+It answers JSON (no stream) and accepts `initialize` from clients that send it. The cost is
+keeping up with protocol changes by hand.
+
+The interface reaches the same core through `rpc.rs`: the desktop window by Tauri IPC, and,
+while developing, the browser preview through `prodometer-dev-server`'s bridge, which acts as
+the person and is guarded like the preview's own file server (loopback only, same-origin
+pages, a custom header).
 
 ## Integrations
 
 - **Git:** the `git` executable, run with an argument array, read-only subcommands,
   optional locks disabled. Refresh on window focus, on demand, and when `.git/HEAD`, the
-  index or refs change. Never fetches unless the user asks.
-- **GitHub:** REST with conditional requests. Responses are cached with their fetch time,
-  and the UI always shows when data was last refreshed.
+  index or refs change. Never fetches unless the user asks. A diff compares one of four
+  things (`DiffSource`): the branch and staged changes against the upstream, uncommitted
+  work against HEAD, the branch since it left the default branch, or one commit against
+  its first parent. Only Git's built-in diff runs (`--no-ext-diff --no-textconv`), and
+  whatever reads the working tree (`status`, the uncommitted diff) switches off every
+  filter driver the repository's config names, so no clean filter runs. New, untracked
+  files are read by Prodometer itself, as text. `log.showSignature` is off, so reading
+  history never starts gpg.
+- **Reviewing a task:** the diff of each commit linked to a task (`task_changes`), found
+  in the project's linked folders. Line comments are ordinary task comments with an
+  anchor (`task_comment_anchor`), so agents read them with `get_task`. Files the person
+  marked as looked at are kept per commit (`task_file_viewed`); the agent's "look closely"
+  list is replaced at each submission (`task_review_focus`). Changed files are compared
+  with the scopes the task's sessions declared; the warning is advisory.
+- **GitHub:** pull-request state, review and checks, read with the GitHub CLI (`gh pr view
+  --json`) only after the person turns it on in Settings. `gh` signs in as the person and
+  keeps its own credential in the OS credential store, so Prodometer holds no GitHub
+  token. The address is taken from the stored link and rebuilt from its checked parts.
+  Read on demand and not cached; the interface shows when it was read. No REST client is
+  built.
 
 ## Not built on purpose
 

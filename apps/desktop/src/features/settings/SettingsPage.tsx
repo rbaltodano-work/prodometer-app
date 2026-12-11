@@ -4,7 +4,7 @@ import { navigate } from '../../app/router';
 import { DISPLAY_NAME_MAX, useDisplayName } from '../../app/displayName';
 import { useTheme } from '../../app/theme';
 import { DEFAULT_TIME_ZONE, timeZoneOptions, useTimeZone } from '../../app/timeZone';
-import type { AgentCredential, Id, Workspace } from '../../domain/types';
+import type { AgentCredential, Capabilities, Id, Workspace } from '../../domain/types';
 import { ErrorNote, Field, Section, fieldError } from '../../ui/components';
 import { formatDateTime, timeAgo } from '../../ui/format';
 import { Select } from '../../ui/Select';
@@ -27,6 +27,7 @@ export function SettingsPage() {
             <ShortcutList />
           </Section>
           <AgentAccess />
+          <GitHub />
           <About />
         </div>
       </div>
@@ -182,6 +183,38 @@ function scopeLabel(credential: AgentCredential, names: Map<Id, string>): string
   return credential.projectIds.map((id) => names.get(id) ?? 'a deleted project').join(', ');
 }
 
+/** The address agents use and the configuration to paste, or why there is none. */
+function McpConnection({ capabilities }: { capabilities: Capabilities | undefined }) {
+  if (!capabilities) return null;
+  if (capabilities.backend !== 'desktop') {
+    return (
+      <div className="note note-attention">
+        Agents connect to the desktop app (or to <span className="mono">npm run dev:rust</span> while developing). A credential made in the browser preview cannot be used by anything; this
+        section is here so the steps can be seen.
+      </div>
+    );
+  }
+  if (!capabilities.mcp || !capabilities.mcpEndpoint) {
+    return <div className="note note-attention">Agents cannot connect right now. {capabilities.mcpProblem ?? 'The MCP endpoint did not start.'}</div>;
+  }
+  const config = JSON.stringify(
+    { mcpServers: { prodometer: { type: 'http', url: capabilities.mcpEndpoint, headers: { Authorization: 'Bearer ${PRODOMETER_TOKEN}' } } } },
+    null,
+    2,
+  );
+  return (
+    <div className="panel">
+      <div className="panel-title">Connecting an agent</div>
+      <p>
+        Agents connect over MCP at <span className="mono">{capabilities.mcpEndpoint}</span>, on this computer only, while Prodometer is open. Put a credential’s token in the
+        environment variable <span className="mono">PRODOMETER_TOKEN</span>, then add this to the project’s <span className="mono">.mcp.json</span> (Claude Code) or your agent’s MCP
+        settings:
+      </p>
+      <pre className="token">{config}</pre>
+    </div>
+  );
+}
+
 function AgentAccess() {
   const act = useAct();
   const capabilities = useLoad(['capabilities'], (c) => c.capabilities());
@@ -209,11 +242,7 @@ function AgentAccess() {
       note="A credential is what lets an agent connect. Prodometer keeps only a fingerprint of the token, so it can be shown once and never again. An agent's own description of itself is not trusted; what it may do comes from the credential."
     >
       <div className="form">
-        {capabilities.data && !capabilities.data.mcp ? (
-          <div className="note note-attention">
-            Agents connect to the desktop app. A credential made in the browser preview cannot be used by anything; this section is here so the steps can be seen.
-          </div>
-        ) : null}
+        <McpConnection capabilities={capabilities.data} />
 
         {issued ? (
           <div className="panel panel-review" role="status">
@@ -305,6 +334,43 @@ function AgentAccess() {
   );
 }
 
+/** Turns on reading linked pull requests with the GitHub CLI. Off until the person turns it on. */
+function GitHub() {
+  const capabilities = useLoad(['capabilities'], (c) => c.capabilities());
+  const desktop = capabilities.data?.backend === 'desktop';
+  const settings = useLoad(['githubSettings'], (c) => c.githubSettings(), { enabled: desktop });
+  const act = useAct();
+  const note = 'Shows the state, review and checks of pull requests linked to tasks. Read only: Prodometer never merges, approves, comments or pushes.';
+  if (!capabilities.data) return null;
+  if (!desktop) {
+    return (
+      <Section title="GitHub pull requests" note={note}>
+        <p className="faint">Needs the desktop app: the browser preview cannot run the GitHub CLI.</p>
+      </Section>
+    );
+  }
+  const s = settings.data;
+  return (
+    <Section title="GitHub pull requests" note={note}>
+      <ErrorNote error={settings.error ?? act.error} />
+      <label className="check">
+        <input type="checkbox" checked={s?.enabled ?? false} disabled={!s || act.busy} onChange={(e) => void act.run((c) => c.setGithubEnabled(e.target.checked))} />
+        <span>Read pull request status from GitHub</span>
+      </label>
+      <p className="field-hint">
+        Prodometer asks the GitHub CLI (gh) on this computer, which signs in as you and keeps its own credential; Prodometer stores no GitHub token. It asks only when you open a task with a linked pull request.
+      </p>
+      {s ? (
+        s.cliVersion ? (
+          <p className="faint">GitHub CLI {s.cliVersion} is installed. If it is not signed in, run gh auth login in a terminal.</p>
+        ) : (
+          <div className="note note-attention">The GitHub CLI (gh) is not installed, or is not on the PATH. Install it from cli.github.com and run gh auth login.</div>
+        )
+      ) : null}
+    </Section>
+  );
+}
+
 function About() {
   const capabilities = useLoad(['capabilities'], (c) => c.capabilities());
   const caps = capabilities.data;
@@ -321,7 +387,11 @@ function About() {
         <dd>{caps?.backend === 'desktop' ? 'Desktop app' : 'Browser preview'}</dd>
         <dt>Data</dt>
         <dd>
-          {caps?.dataLocation ? (
+          {caps?.backend === 'desktop' ? (
+            <>
+              Saved in <span className="mono">{caps.dataLocation}</span>, one database file per workspace
+            </>
+          ) : caps?.dataLocation ? (
             <>
               Saved as files in <span className="mono">{caps.dataLocation}</span>, one per workspace, with the previous version of each kept as a .bak file
             </>
@@ -330,8 +400,9 @@ function About() {
           )}
         </dd>
         {row('Local Git status', caps?.localGit, 'Needs the dev server (npm run dev) or the desktop app')}
-        {row('GitHub', caps?.github, 'Needs the desktop app')}
-        {row('Agent connection (MCP)', caps?.mcp, 'Needs the desktop app')}
+        {row('GitHub pull request status', caps?.github, 'Needs the desktop app')}
+        <dt>Agent connection (MCP)</dt>
+        <dd>{caps?.mcp && caps.mcpEndpoint ? <span className="mono">{caps.mcpEndpoint}</span> : caps?.backend === 'desktop' ? (caps.mcpProblem ?? 'Not listening') : 'Needs the desktop app'}</dd>
         {row('Repository instruction files', caps?.repositoryFiles, 'Needs the desktop app')}
       </dl>
     </Section>

@@ -2,9 +2,9 @@
 //!
 //! Records live in the database. Every change of a record's text is kept as a revision,
 //! so a proposal can name the version it was based on by hash and the person can see
-//! what changed underneath it. Repository documents (AGENTS.md and the like) are files;
-//! reading and writing them belongs to the repository-files integration, which is not
-//! built in the core yet, so proposals here target records.
+//! what changed underneath it. Repository documents (AGENTS.md and the like) are files:
+//! a proposal for one names the hash of the bytes the agent read, and approval re-reads
+//! the file and writes it only if it is still that version (or the person merged).
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -171,7 +171,11 @@ impl WorkspaceService {
         let proposals = stmt
             .query_map(params![project_id, status.map(ProposalStatus::as_str)], proposal_from_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(proposals.into_iter().filter(|p| actor.can_see_project(&p.project_id)).collect())
+        Ok(proposals
+            .into_iter()
+            .filter(|p| actor.can_see_project(&p.project_id))
+            .map(|p| self.with_document_state(self.conn(), p))
+            .collect())
     }
 
     /// An agent asks for a change to persistent context. Nothing changes until the person
@@ -227,6 +231,37 @@ impl WorkspaceService {
                     )?;
                     record.title
                 }
+                ProposalTargetInput::Document { document_id, base_hash } => {
+                    let (document, file) = self.document_file(tx, document_id)?;
+                    if document.project_id != input.project_id {
+                        return Err(ServiceError::not_found("Document not found."));
+                    }
+                    if file.info.hash != *base_hash {
+                        return Err(ServiceError::InvalidInput {
+                            field: "baseHash",
+                            reason: "The file changed since you read it, or the hash is wrong. Read it again.".into(),
+                        });
+                    }
+                    tx.execute(
+                        "INSERT INTO context_proposal (id, project_id, target_kind, document_id, proposed_content,
+                                                       base_hash, base_content, rationale, proposed_by_session_id,
+                                                       proposed_by_label, created_at, updated_at)
+                         VALUES (?1, ?2, 'document', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                        params![
+                            id,
+                            input.project_id,
+                            document_id,
+                            input.proposed_content,
+                            base_hash,
+                            file.content,
+                            input.rationale.as_deref().map_or("", str::trim),
+                            actor.session_id(),
+                            label,
+                            now,
+                        ],
+                    )?;
+                    document.path
+                }
                 ProposalTargetInput::NewRecord { title, kind } => {
                     let title = input::required("title", "Title", title)?;
                     let kind = input::optional(kind.as_deref()).unwrap_or_else(|| "note".to_owned());
@@ -260,8 +295,26 @@ impl WorkspaceService {
                     description: format!("{label} proposed a change to {what}"),
                 },
             )?;
-            load_proposal(tx, &id)
+            load_proposal(tx, &id).map(|p| self.with_document_state(tx, p))
         })
+    }
+
+    /// For a pending proposal to a document: what the file holds now, and whether it
+    /// changed since the proposal was made. A file that cannot be read keeps the base text.
+    fn with_document_state(&self, conn: &Connection, mut proposal: ContextProposal) -> ContextProposal {
+        let ProposalTarget::Document { document_id, .. } = &proposal.target else { return proposal };
+        if proposal.status != ProposalStatus::Pending {
+            return proposal;
+        }
+        let base_hash: Option<String> = conn
+            .query_row("SELECT base_hash FROM context_proposal WHERE id = ?1", [&proposal.id], |r| r.get(0))
+            .ok()
+            .flatten();
+        if let Ok((_, file)) = self.document_file(conn, document_id) {
+            proposal.has_conflict = base_hash.as_deref() != Some(file.info.hash.as_str());
+            proposal.current_content = file.content;
+        }
+        proposal
     }
 
     /// The person approves or rejects a proposal. Approving applies the proposed text, or
@@ -292,10 +345,18 @@ impl WorkspaceService {
                 let content = options.edited_content.as_deref().unwrap_or(&proposal.proposed_content);
                 let author = proposal_author(tx, id)?;
                 match &proposal.target {
-                    ProposalTarget::Document { .. } => {
-                        return Err(ServiceError::InvalidState {
-                            reason: "Changing a file in a repository is not built in the desktop core yet.".into(),
-                        });
+                    ProposalTarget::Document { document_id, .. } => {
+                        // Re-read the file now: the proposal's view may be older than the disk.
+                        let (_, file) = self.document_file(tx, document_id)?;
+                        let base_hash: String =
+                            tx.query_row("SELECT base_hash FROM context_proposal WHERE id = ?1", [id], |r| r.get(0))?;
+                        if file.info.hash != base_hash && options.edited_content.is_none() {
+                            return Err(ServiceError::conflict(
+                                "The file changed after this proposal was made. Review the current text and approve a \
+                                 merged version, or reject the proposal.",
+                            ));
+                        }
+                        self.apply_document_change(tx, document_id, content, &file.info.hash, author.as_deref(), id)?;
                     }
                     ProposalTarget::Record { record_id, .. } => {
                         tx.execute(
@@ -356,7 +417,7 @@ impl WorkspaceService {
                     description: format!("You {verb} {}'s change to {what}{edits}", proposal.proposed_by),
                 },
             )?;
-            load_proposal(tx, id)
+            load_proposal(tx, id).map(|p| self.with_document_state(tx, p))
         })
     }
 

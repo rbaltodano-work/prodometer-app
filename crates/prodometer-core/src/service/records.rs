@@ -13,6 +13,13 @@ use crate::domain::project::{ProjectColor, ProjectStatus};
 use crate::domain::task::{Priority, TaskStatus};
 use crate::domain::value::{Cadence, Certainty, ValueCategory, ValueSummary};
 use crate::domain::{ActorKind, AgentAccess};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// A field that is present in a patch: `null` clears it, a value sets it. Absent fields
+/// stay `None` (unchanged) through `#[serde(default)]`.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
 
 pub type Id = String;
 /// Unix epoch milliseconds, UTC.
@@ -20,7 +27,8 @@ pub type Timestamp = i64;
 
 // ---- Workspaces -----------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Workspace {
     pub id: Id,
     pub name: String,
@@ -28,7 +36,8 @@ pub struct Workspace {
     pub archived_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkspaceList {
     pub workspaces: Vec<Workspace>,
     pub active_id: Id,
@@ -36,7 +45,8 @@ pub struct WorkspaceList {
 
 // ---- Projects -------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: Id,
     pub key: String,
@@ -55,7 +65,8 @@ pub struct Project {
     pub updated_at: Timestamp,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Repository {
     pub id: Id,
     pub project_id: Id,
@@ -67,7 +78,8 @@ pub struct Repository {
     pub created_at: Timestamp,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Milestone {
     pub id: Id,
     pub project_id: Id,
@@ -79,7 +91,8 @@ pub struct Milestone {
     pub created_at: Timestamp,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectSummary {
     pub project: Project,
     pub progress: Progress,
@@ -95,14 +108,18 @@ pub struct ProjectSummary {
     pub last_activity_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectDetail {
+    #[serde(flatten)]
     pub summary: ProjectSummary,
     pub repositories: Vec<Repository>,
     pub milestones: Vec<Milestone>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ProjectInput {
     pub name: String,
     pub key: String,
@@ -117,7 +134,9 @@ pub struct ProjectInput {
     pub color: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ProjectPatch {
     pub name: Option<String>,
     pub key: Option<String>,
@@ -125,14 +144,19 @@ pub struct ProjectPatch {
     pub business_purpose: Option<String>,
     pub status: Option<String>,
     pub priority: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub start_date: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
     pub target_date: Option<Option<String>>,
     pub progress_method: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub manual_progress_pct: Option<Option<i64>>,
     pub color: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct RepositoryInput {
     pub name: String,
     pub role: Option<String>,
@@ -140,7 +164,9 @@ pub struct RepositoryInput {
     pub remote_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct MilestoneInput {
     pub title: String,
     pub description: Option<String>,
@@ -148,17 +174,21 @@ pub struct MilestoneInput {
     pub weight: Option<i64>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct MilestonePatch {
     pub title: Option<String>,
     pub description: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub target_date: Option<Option<String>>,
     pub weight: Option<i64>,
 }
 
 // ---- Tasks ----------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum TaskAssignee {
     Human,
     /// `agent_name` is what the agent said about itself. Display only.
@@ -168,7 +198,8 @@ pub enum TaskAssignee {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReviewState {
     Pending,
     Approved,
@@ -189,7 +220,8 @@ impl ReviewState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Task {
     pub id: Id,
     pub project_id: Id,
@@ -218,7 +250,8 @@ pub struct Task {
     pub updated_at: Timestamp,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChecklistItem {
     pub id: Id,
     pub task_id: Id,
@@ -226,7 +259,8 @@ pub struct ChecklistItem {
     pub is_done: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CommentKind {
     Comment,
     Progress,
@@ -249,7 +283,8 @@ impl CommentKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskComment {
     pub id: Id,
     pub task_id: Id,
@@ -258,9 +293,59 @@ pub struct TaskComment {
     pub author_label: String,
     pub body: String,
     pub created_at: Timestamp,
+    /// The lines the comment is about, when it was left on the task's changes.
+    pub anchor: Option<CommentAnchor>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which line numbers an anchor counts: before the commit (`old`) or after it (`new`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineSide {
+    Old,
+    New,
+}
+
+impl LineSide {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Old => "old",
+            Self::New => "new",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "old" => Some(Self::Old),
+            "new" => Some(Self::New),
+            _ => None,
+        }
+    }
+}
+
+/// Lines of one file in one commit of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentAnchor {
+    #[serde(default)]
+    pub repository_id: Option<Id>,
+    pub commit_sha: String,
+    pub path: String,
+    pub side: LineSide,
+    pub line_start: u32,
+    pub line_end: u32,
+}
+
+/// A file the agent asked the reviewer to look at closely, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewFocus {
+    pub path: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LinkKind {
     Commit,
     PullRequest,
@@ -275,7 +360,8 @@ impl LinkKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskLink {
     pub id: Id,
     pub task_id: Id,
@@ -287,7 +373,8 @@ pub struct TaskLink {
     pub created_at: Timestamp,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DependencyRef {
     pub id: Id,
     pub display_id: String,
@@ -295,8 +382,10 @@ pub struct DependencyRef {
     pub status: TaskStatus,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskDetail {
+    #[serde(flatten)]
     pub task: Task,
     pub checklist: Vec<ChecklistItem>,
     pub comments: Vec<TaskComment>,
@@ -320,9 +409,13 @@ pub struct TaskFilter {
     pub assignee: Option<AssigneeFilter>,
     pub blocked_only: bool,
     pub include_archived_projects: bool,
+    /// Only tasks a session could claim now.
+    pub available_only: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct TaskInput {
     pub project_id: Id,
     pub title: String,
@@ -335,14 +428,19 @@ pub struct TaskInput {
     pub milestone_id: Option<Id>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct TaskPatch {
     pub title: Option<String>,
     pub description: Option<String>,
     pub acceptance_criteria: Option<String>,
     pub priority: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub due_date: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
     pub repository_id: Option<Option<Id>>,
+    #[serde(deserialize_with = "present")]
     pub milestone_id: Option<Option<Id>>,
 }
 
@@ -357,7 +455,8 @@ pub struct TaskPlacement {
 
 // ---- Activity -------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActivityEvent {
     pub id: Id,
     pub occurred_at: Timestamp,
@@ -381,7 +480,8 @@ pub struct ActivityFilter {
     pub to: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Page<T> {
     pub items: Vec<T>,
     /// Pass back to fetch the next page; `None` when there is no more.
@@ -390,7 +490,8 @@ pub struct Page<T> {
 
 // ---- Communications -------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Communication {
     pub id: Id,
     pub project_id: Option<Id>,
@@ -407,7 +508,9 @@ pub struct Communication {
     pub created_at: Timestamp,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct CommunicationInput {
     pub project_id: Option<Id>,
     pub channel: String,
@@ -421,7 +524,8 @@ pub struct CommunicationInput {
 
 // ---- Business value -------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ValueEntry {
     pub id: Id,
     pub project_id: Id,
@@ -443,7 +547,9 @@ pub struct ValueEntry {
     pub updated_at: Timestamp,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ValueEntryInput {
     pub project_id: Id,
     pub category: String,
@@ -462,17 +568,23 @@ pub struct ValueEntryInput {
     pub evidence: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ValueEntryPatch {
     pub category: Option<String>,
     pub certainty: Option<String>,
     pub label: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub amount_minor: Option<Option<i64>>,
     pub currency: Option<String>,
+    #[serde(deserialize_with = "present")]
     pub hours_hundredths: Option<Option<i64>>,
     pub cadence: Option<String>,
     pub escalation_bps: Option<i64>,
+    #[serde(deserialize_with = "present")]
     pub period_start: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
     pub period_end: Option<Option<String>>,
     pub assumptions: Option<String>,
     pub source: Option<String>,
@@ -480,6 +592,7 @@ pub struct ValueEntryPatch {
 }
 
 /// Totals over a period, both ends inclusive, with how many entries went into them.
+/// Serialized as the interface's `ValueSummary`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValueReport {
     pub start: String,
@@ -492,7 +605,8 @@ pub struct ValueReport {
 
 /// What an agent has told Prodometer about itself. Everything but `state` is
 /// self-reported; `state` is derived from the report and how long ago it came.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentSession {
     pub id: Id,
     pub project_id: Id,
@@ -513,7 +627,9 @@ pub struct AgentSession {
     pub ended_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct SessionRegistration {
     pub project_id: Id,
     pub agent_name: String,
@@ -524,20 +640,25 @@ pub struct SessionRegistration {
     pub intended_scope: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct SessionReport {
     /// `idle`, `working`, `blocked`, `awaiting_review` or `completed`.
     pub status: String,
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct WorkScopeInput {
     pub repository_id: Option<Id>,
     pub paths: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentCredential {
     pub id: Id,
     pub label: String,
@@ -550,7 +671,9 @@ pub struct AgentCredential {
     pub revoked_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct CredentialInput {
     pub label: String,
     /// `read_only` or `standard`.
@@ -559,7 +682,8 @@ pub struct CredentialInput {
 }
 
 /// A new credential and its token. The token is returned here once and never stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IssuedCredential {
     pub credential: AgentCredential,
     pub token: String,
@@ -567,7 +691,8 @@ pub struct IssuedCredential {
 
 // ---- Context --------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ContextRecord {
     pub id: Id,
     pub project_id: Id,
@@ -582,7 +707,9 @@ pub struct ContextRecord {
     pub updated_at: Timestamp,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ContextRecordInput {
     pub project_id: Id,
     pub category: String,
@@ -591,20 +718,24 @@ pub struct ContextRecordInput {
     pub body: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ContextRecordPatch {
     pub title: Option<String>,
     pub body: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum ProposalTarget {
     Record { record_id: Id, title: String },
     NewRecord { title: String },
     Document { document_id: Id, path: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ContextProposal {
     pub id: Id,
     pub project_id: Id,
@@ -635,6 +766,11 @@ pub enum ProposalTargetInput {
         title: String,
         kind: Option<String>,
     },
+    /// A repository document; `base_hash` is the hash `get_context_document` returned.
+    Document {
+        document_id: Id,
+        base_hash: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -651,7 +787,9 @@ pub enum ProposalDecision {
     Reject,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct DecisionOptions {
     /// The text to apply instead of the proposed one. Required when the target changed.
     pub edited_content: Option<String>,
@@ -660,7 +798,8 @@ pub struct DecisionOptions {
 
 // ---- Inbox ----------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Notification {
     pub id: Id,
     pub kind: String,
@@ -679,7 +818,8 @@ pub struct Notification {
 
 // ---- Overview -------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PriorityItem {
     pub task: Task,
     pub project_name: String,
@@ -688,13 +828,16 @@ pub struct PriorityItem {
     pub reasons: Vec<AttentionReason>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OverviewAgent {
+    #[serde(flatten)]
     pub session: AgentSession,
     pub project_name: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Overview {
     pub projects: Vec<ProjectSummary>,
     pub priorities: Vec<PriorityItem>,
@@ -702,12 +845,13 @@ pub struct Overview {
     pub open_notification_count: usize,
     pub agents: Vec<OverviewAgent>,
     pub recent_activity: Vec<ActivityEvent>,
-    pub value: ValueSummary,
+    pub value: ValueReport,
 }
 
 // ---- Search ---------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SearchKind {
     Project,
     Task,
@@ -726,7 +870,8 @@ impl SearchKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub kind: SearchKind,
     pub id: Id,
@@ -744,7 +889,9 @@ pub struct SearchResult {
 
 /// What to report on. The adapter converts the chosen dates into `from` and `to` using
 /// the person's time zone; both ends are included.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct ReportRequest {
     pub start: String,
     pub end: String,
@@ -755,7 +902,8 @@ pub struct ReportRequest {
 }
 
 /// What the person did between two dates. Only their own actions are counted.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProgressReport {
     pub start: String,
     pub end: String,
@@ -770,7 +918,8 @@ pub struct ProgressReport {
     pub repositories_with_work: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportProject {
     pub id: Id,
     pub key: String,
@@ -785,7 +934,8 @@ pub struct ReportProject {
     pub other_work: Vec<ReportCount>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportMilestone {
     pub id: Id,
     pub title: String,
@@ -794,7 +944,8 @@ pub struct ReportMilestone {
     pub reopened: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportRepository {
     /// `None` for the tasks tied to no repository.
     pub id: Option<Id>,
@@ -803,7 +954,8 @@ pub struct ReportRepository {
     pub tasks: Vec<ReportTask>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportTask {
     pub id: Id,
     pub display_id: String,
@@ -816,8 +968,60 @@ pub struct ReportTask {
     pub links: Vec<TaskLink>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportCount {
     pub kind: crate::domain::report::OtherWork,
     pub count: u32,
+}
+
+impl Serialize for ValueReport {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Currency<'a> {
+            savings: &'a crate::domain::value::ByCertainty,
+            cost_avoidance: &'a crate::domain::value::ByCertainty,
+            revenue: &'a crate::domain::value::ByCertainty,
+            costs: &'a crate::domain::value::ByCertainty,
+            vendor_reference: i64,
+            projected_benefit: i64,
+            verified_benefit: i64,
+        }
+        struct ByCurrency<'a>(&'a ValueSummary);
+        impl Serialize for ByCurrency<'_> {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                let mut map = serializer.serialize_map(Some(self.0.by_currency.len()))?;
+                for (code, c) in &self.0.by_currency {
+                    map.serialize_entry(
+                        code,
+                        &Currency {
+                            savings: &c.savings,
+                            cost_avoidance: &c.cost_avoidance,
+                            revenue: &c.revenue,
+                            costs: &c.costs,
+                            vendor_reference: c.vendor_reference,
+                            projected_benefit: c.projected_benefit(),
+                            verified_benefit: c.verified_benefit(),
+                        },
+                    )?;
+                }
+                map.end()
+            }
+        }
+        #[derive(Serialize)]
+        struct Horizon<'a> {
+            start: &'a str,
+            end: &'a str,
+        }
+        let mut map = serializer.serialize_map(Some(5))?;
+        map.serialize_entry("horizon", &Horizon { start: &self.start, end: &self.end })?;
+        map.serialize_entry("byCurrency", &ByCurrency(&self.summary))?;
+        map.serialize_entry("hoursSavedHundredths", &self.summary.hours_saved)?;
+        map.serialize_entry("operationalImprovements", &self.summary.operational_improvements)?;
+        map.serialize_entry("entryCount", &self.entry_count)?;
+        map.end()
+    }
 }

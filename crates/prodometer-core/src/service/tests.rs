@@ -832,3 +832,9 @@ mod agents_tests;
 
 #[path = "tests_report.rs"]
 mod report_tests;
+
+#[path = "tests_documents.rs"]
+mod documents_tests;
+
+#[path = "tests_review.rs"]
+mod review_tests;

@@ -1,35 +1,36 @@
 # Implementation status
 
-Last updated 2026-12-11 (a plus in the Backlog, To Do and In Progress column headers starts a new task in that column; earlier on 2026-12-10: the browser preview saves its data as files; sample-data buttons removed; search, keyboard shortcuts and a customisable Overview; layout motion; theme switch in Settings, Settings link at the foot of the sidebar; a project's cost against its alternative on its Overview tab; repository documents shown and edited on disk from the Context tab, and shown as a web of their links; web addresses in a task's text are links; a project's three newest commits on its Overview tab; confetti for a card dragged into Done; Move menu removed from cards, reordering and a clearer Delete in the task popup; a colour for each project's folder, picked by clicking the folder; a progress report as a PDF from a project's Progress section, with a time zone setting for it).
+Last updated 2026-12-11 (a plus in the Backlog, To Do and In Progress column headers starts a new task in that column; merged from review-changes: reviewing changes, ideas taken from T3 Code (four ways to compare a repository, a task's commits as a diff with line comments, files marked as looked at, the agent's look-closely list and an out-of-scope warning, pull-request status through the GitHub CLI) and the desktop application on macOS (Tauri shell, MCP endpoint, Git status and diff and repository documents in the core, a development bridge for the browser preview); earlier on 2026-12-10: the browser preview saves its data as files; sample-data buttons removed; search, keyboard shortcuts and a customisable Overview; layout motion; theme switch in Settings, Settings link at the foot of the sidebar; a project's cost against its alternative on its Overview tab; repository documents shown and edited on disk from the Context tab, and shown as a web of their links; web addresses in a task's text are links; a project's three newest commits on its Overview tab; confetti for a card dragged into Done; Move menu removed from cards, reordering and a clearer Delete in the task popup; a colour for each project's folder, picked by clicking the folder; a progress report as a PDF from a project's Progress section, with a time zone setting for it).
 
 ## Summary
 
-Prodometer is not yet a desktop application. What runs today is the **user interface in a web
-browser, against a stand-in backend written in TypeScript**. While the dev server runs, its
-data is saved as files in `%LOCALAPPDATA%\Prodometer\preview` (one per workspace), so it
-survives restarts and cleared browser data; it can be used day to day for projects, tasks and
-context. Every screen of the foundation, context, agent, communications and
-business-value areas exists and works against the stand-in. While the dev server runs, it
-reads linked repositories with Git (read-only, see What exists), and shows and edits the
-Markdown files in them (AGENTS.md, CLAUDE.md, README.md, docs/) on the Context tab, writing
-the file on disk. Nothing in it reads GitHub, and no agent can connect to it.
+**The desktop application runs on macOS** (2026-12-10, Apple silicon). It is a Tauri 2 window
+around the same interface, talking to the Rust core through one IPC command, with one SQLite
+file per workspace in `~/Library/Application Support/Prodometer/app`. It reads linked
+repositories with Git, shows and edits their Markdown documents on disk, and hosts the **MCP
+endpoint** agents connect to at `http://127.0.0.1:7319/mcp`, with the 30 tools of
+[mcp-tools.md](mcp-tools.md). An agent's change reaches the open window within two seconds.
+`npm run desktop:build` makes `target/release/bundle/macos/Prodometer.app`; it was built and
+opened, and its interface read the core and its MCP endpoint answered.
 
-The real backend has begun. The Rust core now has its persistence layer and the services
-for workspaces, projects, repositories, milestones, tasks and the activity history, all
-tested against real SQLite files on macOS. The remaining services (communications,
-business value, agent credentials and sessions, context records and proposals, the Inbox,
-the Overview and search) were written on 2026-12-10 with their tests, but **have not been
-compiled or run anywhere yet**: this Windows machine cannot build Rust without the C++
-Build Tools. Nothing calls any of them yet: there is no Tauri shell and no MCP server, so
-the interface still runs only against the stand-in.
+**The browser preview still runs with no Rust at all** (`npm run dev`), against the
+TypeScript stand-in, saving its data as JSON files while the dev server runs. That is the
+path for interface work on the Windows work laptop. Its data is separate from the desktop
+app's: nothing imports the preview's JSON into the app's SQLite files yet.
 
-On Windows the Rust code still cannot be linked until the Microsoft C++ Build Tools are
-installed, which needs an administrator. `tools/setup/setup-windows.cmd` checks what is
-missing and installs it in one double-click. On macOS nothing extra is needed.
+`npm run dev:rust` runs the browser preview against the real core instead, through
+`prodometer-dev-server` (MCP on 7319, an interface bridge on 7320 that the Vite server
+forwards to).
 
 The interface depends only on the `ProdometerClient` interface
-(`apps/desktop/src/services/client.ts`). When the Rust core exists, a second implementation
-of that interface replaces the stand-in and the screens do not change.
+(`apps/desktop/src/services/client.ts`). `src/services/rpc/rpcClient.ts` is its second
+implementation, forwarding every method by name to `crates/prodometer-app/src/rpc.rs`, which
+calls one core service as the person. The screens did not change.
+
+Not built: a GitHub REST client and the OS credential store (nothing needs them: agent
+tokens are stored as hashes, and pull requests are read with the GitHub CLI, which keeps its
+own credential), a system tray, saving a progress report PDF from the desktop window, and any import
+of the browser preview's data. On Windows, the Rust code still needs the C++ Build Tools.
 
 ## What exists
 
@@ -41,7 +42,7 @@ of that interface replaces the stand-in and the screens do not change.
 | Domain rules (`src/domain/`), including input validation, project rules and who may create or edit a task | Written | **Verified on macOS** (2026-12-09). 69 unit tests pass. |
 | Persistence (`src/persistence/`): opening a file with foreign keys and WAL, numbered migrations in one transaction each, a copy written beside the file before an existing database is migrated, refusal of a file from a newer Prodometer | Written | **Verified on macOS.** 4 tests, including a failed migration rolling back cleanly. |
 | Services (`src/service/`): workspace registry (one file per workspace), projects, repositories, milestones, tasks (board order, blocked flag, claim, release, take-over, submit for review, review decision, checklist, comments, dependencies with cycle refusal, commit and pull-request links), activity history with paging | Written | **Verified on macOS.** 31 tests against real SQLite, covering the same cases as the stand-in's tests, plus eight threads racing to claim one task through separate connections to one file: exactly one wins. Agent operations check that the session belongs to the credential and has not ended. |
-| Services written 2026-12-10 (`src/service/`): communications (record, archive, convert to a task in one transaction); business value (entries checked by new rules in `domain/value.rs`, verified-at kept by the schema, totals over a period); agent credentials (a 256-bit `hst_` token from the OS, returned once and stored only as a SHA-256 hash, `domain/hash.rs`; revoking ends its sessions) and the one function that turns a token into an agent `Actor`; agent sessions (register, report status as a heartbeat, declared work scopes with overlap warnings, end with or without releasing tasks, staleness derived when read); context records (persistent, working, historical; rules in `domain/context.rs`; every text change kept in `context_revision`; removal hides a record and withdraws its pending proposals) and proposals (based on a hash the agent read, refused as a conflict over newer text unless the person approves a merged version; proposals for repository files are refused until that integration exists); the Inbox (notifications derived from the data when it is read, one per thing, a dismissed one not raised again); the Overview in one read; search with the stand-in's matching rules (`domain/search.rs`). Communications, value, the Inbox, the Overview and search are for the person only, as there are no MCP tools for them | Written, **not compiled** | **Not verified.** `cargo fmt` parses every file; nothing else has run. 22 service tests (`service/tests_records.rs`, `service/tests_agents.rs`) and unit tests for the new domain modules (SHA-256 against the published vectors, the search cases from `search.test.ts`, context and value rules) are written and wait for a machine that can build Rust. `getrandom`, already in the tree through `uuid`, is now a direct dependency for tokens; nothing new was downloaded. |
+| Services written 2026-12-10 (`src/service/`): communications (record, archive, convert to a task in one transaction); business value (entries checked by new rules in `domain/value.rs`, verified-at kept by the schema, totals over a period); agent credentials (a 256-bit `hst_` token from the OS, returned once and stored only as a SHA-256 hash, `domain/hash.rs`; revoking ends its sessions) and the one function that turns a token into an agent `Actor`; agent sessions (register, report status as a heartbeat, declared work scopes with overlap warnings, end with or without releasing tasks, staleness derived when read); context records (persistent, working, historical; rules in `domain/context.rs`; every text change kept in `context_revision`; removal hides a record and withdraws its pending proposals) and proposals (based on a hash the agent read, refused as a conflict over newer text unless the person approves a merged version; proposals for repository files are refused until that integration exists); the Inbox (notifications derived from the data when it is read, one per thing, a dismissed one not raised again); the Overview in one read; search with the stand-in's matching rules (`domain/search.rs`). Communications, value, the Inbox, the Overview and search are for the person only, as there are no MCP tools for them | Written, **compiled and tested 2026-12-10 evening** (see the row below) | **Verified on macOS.** 22 service tests (`service/tests_records.rs`, `service/tests_agents.rs`) and unit tests for the new domain modules (SHA-256 against the published vectors, the search cases from `search.test.ts`, context and value rules) are written and wait for a machine that can build Rust. `getrandom`, already in the tree through `uuid`, is now a direct dependency for tokens; nothing new was downloaded. |
 | Design tokens and base styles (`apps/desktop/src/styles/`), static preview (`design/preview.html`) | Written | See the note under Known limitations. |
 | Service interface (`apps/desktop/src/services/client.ts`) and shared types (`src/domain/types.ts`) | Written by hand | Type-checked. To be generated from the Rust types later. |
 | Stand-in backend (`src/services/memory/`): rules ported from `prodometer-core`, a key-value store with one key per workspace, agent actions simulated through `dev` helpers | Written | **Verified.** 72 Vitest tests, including the same cases as the Rust rule tests. It is a stand-in: it proves the rules as designed, not the Rust code. |
@@ -65,35 +66,46 @@ of that interface replaces the stand-in and the screens do not change.
 | Project stage sections (2026-12-10; `src/app/stageOrder.ts`, `ProjectStages` in `src/features/projects/ProjectsPage.tsx`, `.stage-*` in `app.css`) | Written | The Projects page is one section per stage that has projects: the stage's name over a line, its cards under it. The usual order is active, on hold, maintenance, planning, archived, completed (`PROJECT_STATUSES`; the stand-in and `ProjectStatus::ALL` in `domain/project.rs` match it). The name is the handle: drag it, or Alt+↑ / Alt+↓ on it, to move the section (`ui/ReorderList.tsx`, which now also says which item moved). The order is a display preference of this window, kept per workspace in local storage like the sidebar's, not workspace data. Stages with no projects have no section and keep their place next to the stage they followed (`placeShown`). The Status drop-down in the project form lists every stage in that order. **Dragging carries the whole section** (`carry="item"` on `ReorderList`): the heading and its cards lift together on the page colour with a raised edge, the section stays behind faded, and the others glide aside for it (`.stage-list` is a layout-motion container, 380ms). They make room by the carried section's leading edge (its bottom edge going down), so a tall section does not have to be dragged half a page first. On a drop the section's own slide is finished first, so the carried copy settles onto its real place instead of where it was still drawn mid-slide. 6 order tests, 3 interface tests (sections, whole-section pick-up, keyboard move, kept across a fresh window, drop-down order), 1 stand-in test. **Verified** in the browser preview (dark theme, 1024 wide) with pointer events: the whole section lifts, the sections slide aside (translate animations of 358px over 380ms), a quick flick and release lands on the section's layout position, the order is kept across a reload and the drop-down order matches; the saved order was cleared afterwards. The preview pane throttles animation frames, so the *look* of the motion between frames was read from the animations, not watched. Light theme, narrow windows, a page long enough to scroll while dragging, and a real mouse were not checked. **The Rust change (the order in `ALL`, plus its test) is written but not compiled**: this machine has no MSVC linker; only `cargo fmt --check` ran. |
 | Sample workspace (`src/services/memory/sample.ts`) | Written | Invented data only. No longer offered in the interface (2026-12-10); the tests still build it to render every page. |
 | Progress reports (2026-12-10; `domain/report.rs`, `service/report.rs`, `ProdometerClient.progressReport`, `src/features/reports/`, `src/app/timeZone.ts`, `src/ui/download.ts`) | Built in the browser preview; Rust written, **not compiled** | A **Make a report** button on a project's Progress section opens a dialog: a range (This week, Last week, This month, Last month, or two dates; weeks start on Sunday) and whether it covers that project or all projects, archived ones included. **Download PDF** downloads a US Letter PDF: the date range (dates only, never times), what it covers, totals, then each project with its progress now and how it was produced, the milestones completed, the tasks completed grouped by repository (every repository is listed, then "Not tied to a repository"), each task's linked commits and pull requests, and counts of other work (tasks created, context edited, agent proposals decided, requests recorded). Only the person's own actions count, read from the activity history, so a task completed and later reopened still counts and is marked "reopened since"; approving a task from review counts as completing it. Things deleted since do not count. The chosen dates become a span in the time zone from **Settings → Time zone** (a per-window preference like the theme; default America/New_York, which follows EST and EDT): from 12:00 AM on the first day to the end of the last, or to now when the last day is today. The core is given that span and the dates; it has no time zone of its own, as `ActivityFilter` already said. The PDF is drawn with pdf-lib 1.17.1 (MIT, added 2026-12-10 from npm, loaded only when a report is made) in the app's light-theme look: the gauge mark and title, three rounded tiles with the totals, each project's name with its key (and Archived) as pills, a blue progress bar, small capital headings, task ids as pills with titles lined up after them and dates at the right, an amber "Reopened since" pill, links under their task, counts in grey pills, and the mark, range and page number in the footer. A task is kept on the same page as its links, and a heading or name with what follows. The colours are copied from `styles/tokens.css` (`COLOURS` in `reportPdf.ts`); the logo's shapes moved to `src/ui/logoShapes.ts` so `Logo.tsx` and the PDF share them. Helvetica and Courier are used, so nothing is embedded and characters outside Western European text print as "?". **Verified:** 4 stand-in service tests and 3 rule tests (the same cases as the 4 Rust service tests in `service/tests_report.rs` and the 4 in `domain/report.rs`), 6 time zone tests (EST, EDT, the 23- and 25-hour days, 11 PM read as that day), 8 tests of the presets, the wording and the PDF (parsed back with pdf-lib, page breaks); the styled layout was checked by rendering a sample report with every kind of row and reading the pages. Checked in the browser preview against the real preview data: a report for December 1–10 on all projects, with the download caught in the page and the PDF opened and read; nothing was changed. **Not verified:** the Rust code has not compiled (no C++ Build Tools on this machine). The download uses the browser's own; the desktop build will need a save path of its own. |
+| Rust services written 2026-12-10, compiled (2026-12-10 evening, macOS) | Fixed | **Verified on macOS.** They compiled with one test fix (`report.rs` called `standard_agent()` without its session) and one wrong test expectation (currency `usd` is upper-cased, as the stand-in does, not refused); clippy asked for `as_chunks` in `domain/hash.rs`. All 166 core tests pass, clippy is clean. |
+| Serialization (`serde` in `prodometer-core`) | Written | Records serialize in the shapes of `domain/types.ts`: camelCase fields, snake_case enum values, `ProjectDetail`, `TaskDetail` and Overview agents flattened, `ValueReport` written as the interface's `ValueSummary` (the Overview now carries the whole report, with its horizon). Patches tell an absent field (unchanged) from `null` (cleared). Checked by `crates/prodometer-app/src/rpc.rs` tests against the interface's expectations. |
+| Git in the core (`src/integrations/git.rs`, `WorkspaceService::repository_status`, `repository_diff`) | Written | A port of `preview-git.mjs` with the same safeguards (argument arrays, read-only subcommands, `GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor` off, `--no-ext-diff --no-textconv` against the index, capped output, a 10 s timeout). **Verified**: parser tests, a test against a real temporary repository, and this repository read through the development bridge (branch, upstream, 18 commits, changes, the diff against origin/main). |
+| Repository documents in the core (`src/integrations/files.rs`, `outline.rs`, `service/documents.rs`, migration `0003_document_modified.sql`) | Written | A port of `preview-documents.mjs` and `markdown-outline.mjs`: only folders holding `.git`, only existing `.md` files up to 4 MB, real paths checked inside the repository (a symbolic link out is refused), writes named by the hash they replace, through a temporary file, keeping line endings and BOM. Changes made elsewhere are logged, and **revision snapshots** are now kept in `context_revision` (first seen, edited in Prodometer, changed outside, applied from a proposal). **Agents' proposals to change a document** are built: the proposal names the hash the agent read; approval re-reads the file and needs a merged text if it changed. **Verified**: 5 file tests, 3 outline tests, 3 service tests against real files, and this repository's 13 documents listed through the bridge. |
+| `prodometer-app` (`crates/prodometer-app`) | Written | The running app without a window: the data folder, the open workspaces (one connection each, behind a lock), the interface adapter (`rpc.rs`, every `ProdometerClient` method, as the person) and the MCP adapter. **Verified**: 7 tests (result shapes, refusals, a credential, an agent working a task through MCP to review and the person approving it, read-only and project-scoped credentials, MCP over real HTTP with Host and Origin checks). |
+| MCP endpoint (`crates/prodometer-app/src/mcp.rs`, `http.rs`) | Written | Streamable HTTP on 127.0.0.1 only, POST answered with JSON (no stream; GET and DELETE are 405), a bearer token required (401 with `WWW-Authenticate` otherwise), `Host` and `Origin` checked against DNS rebinding. A hand-written JSON-RPC dispatcher (the fallback architecture.md named; no SDK question left open): `initialize` (answers 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05), `ping`, `tools/list`, `tools/call`, batches. 30 tools as in mcp-tools.md, each one service call; timestamps sent as ISO 8601 UTC; a task may be named `ATLAS-12`; document text returned as `untrusted_content` with its `source`; an out-of-scope project reported as `not_found`. Core additions for it: `TaskFilter::available_only` (rule `is_claimable` in `domain/task.rs`) and `record_project_event`. **Verified**: the tests above, and a session with `curl` against `prodometer-dev-server` (initialize, 30 tools, register, claim `BRDG-1`, read AGENTS.md). **Not yet tried with Claude Code or another real MCP client.** |
+| Desktop shell (`apps/desktop/src-tauri`, Tauri 2.x) | Written | One command, `rpc`, runs on a worker thread and calls `rpc::call`; `pickFolder` uses the dialog plugin from Rust; `open_external` sends http and https links (clicks on `target="_blank"` links, caught in `main.tsx`) to the system browser through the opener plugin. The page is granted `core:default` only: no file, shell, dialog or opener permission. A strict CSP in the build. Icons made from `docs/brand` by `cargo tauri icon`. The MCP endpoint starts with the window; if its port is taken, Settings says why. **Verified on macOS**: `cargo tauri build --bundles app` made Prodometer.app (18 MB), it opened, its interface read the core (the workspace was opened) and the MCP endpoint answered 401 without a token; `npm run desktop` started Vite and the dev window. **Not looked at by eye**: no screenshot was taken, so the window's look, the folder window and link opening are unchecked. |
+| Interface client for the core (`apps/desktop/src/services/rpc/rpcClient.ts`), backend choice in `main.tsx` | Written | Tauri IPC inside the desktop app, the development bridge with `npm run dev:rust`, otherwise the stand-in. Activity dates become local-day milliseconds, as the core has no time zone. Every two seconds it asks the core for its change count and refetches when an agent changed something. Settings → Agent access shows the endpoint and a `.mcp.json` to paste; This build says where the data is. **Verified**: 7 unit tests; the bridge exercised with `curl` through the Vite proxy (capabilities, create project, Overview, refusal without the header). |
+| Reviewing changes (2026-12-10, late evening; ideas from T3 Code). Git: `integrations/git.rs` `DiffSource` and `DiffOptions`, `integrations/process.rs`; `apps/desktop/preview-git.mjs`. Review: migration `0004_review.sql`, `service/review.rs`, `domain::task::{check_mark_viewed, check_change_request}`, `domain::scope::{covers, outside_scopes}`. GitHub: `integrations/github.rs`. Interface: `src/ui/DiffView.tsx`, `src/ui/diffRows.ts`, `src/app/diffPreferences.ts`, `src/features/projects/RepositoryDiff.tsx`, `src/features/tasks/TaskChanges.tsx`, Settings → GitHub pull requests | Written | **Verified on macOS** (Rust and browser preview); not run on Windows. A repository's changes compare four ways: not pushed (as before), uncommitted (working tree and new files against HEAD), this branch (since it left origin/HEAD, main or master) and one commit; with one-column or side-by-side layout, hiding whitespace changes, and find with next and previous, the last two remembered per window. A task with linked commits shows their diffs (read at once when In Review, otherwise on request); the person marks files as looked at (per commit), comments on lines (Shift-click picks several; the comment is a task comment with an anchor, which agents read with `get_task`), and can request changes with line comments alone. `submit_task_for_review` takes `look_closely`; those files carry a badge and the agent's note. Changed files outside the scopes the task's sessions declared are named, as a prompt to look. Pull requests linked to a task show state, review and checks, read with `gh pr view --json` only after the person turns it on in Settings (off by default; the browser preview says it needs the desktop app). Safeguards: whatever reads the working tree (`status`, the uncommitted diff) switches off every filter driver the repository's config names, so a clean filter cannot run. This also closes a gap in the existing status read: right after a checkout, `git status` re-hashes files and would run one. A preview test that failed before the fix proves the case. `log.showSignature` is off; a commit is passed only as checked hexadecimal; a pull request's address is rebuilt from its checked parts. Tests: Rust core 177 (new: diff sources, filter switch-off, review service, GitHub parsing, scope and review rules), app 7, schema 33 (3 new tables), interface 443 of 444. The one failure, `preview-folder.test.mjs` (the Windows PowerShell folder window), fails on macOS and was not touched. Not exercised: `gh` against a real pull request (no signed-in `gh` was used), and the desktop window by hand. |
 | Documentation | Written | — |
 
 ## What is not started
 
-- Running the Rust services written on 2026-12-10 (see What exists): they have not been
-  compiled, so expect some fixing when they first build
-- Types shared with the interface: `services/records.rs` mirrors `domain/types.ts` by hand
-- Tauri desktop shell, and the client that connects the interface to the Rust core
-- Local Git and GitHub integrations in `prodometer-core` (Git is read only by the browser preview's dev server; see What exists)
-- Repository documents in `prodometer-core` (reading, editing and change detection exist only in the browser preview's dev server; see What exists), revision snapshots of documents, and applying an agent's approved change to a file
-- MCP server. The core can now issue credentials, turn a token into an agent and run sessions, but nothing serves them to an agent yet (a credential made in the browser preview cannot be used by anything)
-- End-to-end tests of the desktop application
+- GitHub beyond reading a linked pull request's state, review and checks (no PR lists,
+  comments, or anything that writes). Commit and push stay out on purpose: Git is read-only.
+- Types shared with the interface: `records.rs` and `domain/types.ts` still match by hand,
+  held together by the shape tests in `crates/prodometer-app/src/rpc.rs`
+- Importing the browser preview's JSON data into the desktop app's SQLite files
+- A system tray (closing the window quits, and with it the MCP endpoint)
+- Saving a progress report's PDF from the desktop window (the browser download it uses is
+  untested there)
+- A stdio bridge for MCP clients without HTTP support
+- Building the Rust side on Windows (needs the C++ Build Tools)
+- End-to-end tests of the desktop window
 
 ## Acceptance criteria
 
-None of the 21 acceptance criteria in the product specification is met by the real
-application yet, because there is no real application. The interface side of most of them
+The real application now exists on macOS, but the 21 acceptance criteria have not been
+walked through against it one by one. The interface side of most of them
 (workspaces kept apart, projects with no or several repositories, Kanban with a separate
 blocked flag, review that only the human can complete, context changes applied only on
 approval with conflict detection, stale agents shown as stale, projected and verified value
-kept apart) is built and tested against the stand-in. Criteria about Git, GitHub, MCP,
-repository files, the OS credential store and macOS are untouched.
+kept apart) is built and tested against the stand-in. Git, MCP, repository files and macOS are now built and tested at the service level and over
+HTTP; GitHub and the OS credential store are untouched.
 
 ## Blocked on
 
 Nothing on macOS. On Windows, the **Microsoft C++ Build Tools** ("Desktop development
 with C++") are still needed to link any Rust test or binary, and therefore to build Tauri;
-installing them needs administrator approval. The Tauri CLI is not installed on either
-machine yet.
+installing them needs administrator approval. The Tauri CLI (2.13.0) is installed on the Mac.
 
 The Windows work laptop also has **no Node.js** (as of 2026-12-10). For it, the
 `offline-kit` branch holds Node.js v26.15.0 for Windows, an npm cache with the Windows
@@ -281,19 +293,23 @@ kit must be rebuilt when `package-lock.json` or `Cargo.lock` changes.
 - **The app screens were built while the visual style was being revised.** Their component
   styles (`styles/app.css`) use the revised tokens and the inset-shadow edge rule, but the
   entrance animations described above are not applied to them yet.
-- **macOS:** the Rust core builds and its tests pass on macOS (Apple silicon). The
-  interface tests also pass there. No application has been built on either platform.
-- **Windows has not run the new Rust code.** The persistence layer and the first services
-  were written and tested on macOS. The services added on 2026-12-10 have not been compiled
-  on any machine.
+- **macOS:** the Rust crates build and their tests pass on macOS (Apple silicon), and the
+  desktop application is built there. The interface tests pass except the Windows-only one
+  above.
+- **Windows has not run the Rust code.** Everything Rust was compiled and tested on macOS.
+  The offline kit's vendored crates predate `serde`, `regex`, `tiny_http` and Tauri; it
+  still serves the browser preview, which needs none of them.
 - **`npm run test:schema` now names its files with a glob.** Node 25 does not accept a bare
   directory for `node --test`; the glob works on Node 25 and 26.
 - **The schema tests use Node's SQLite; the application uses the SQLite bundled with
   `rusqlite`.** The Rust service tests now exercise the same schema through `rusqlite`,
   including the task claim, the rule that only a human completes a task, and append-only
   history. The rest of the Node schema suite has not been ported.
-- **One MCP question is open:** how the Rust SDK hands an authenticated caller to a tool
-  handler. See [architecture.md](architecture.md).
+- **MCP is served by a hand-written dispatcher**, not the `rmcp` SDK, which settled the open
+  question about passing the verified caller to a tool. It has been exercised with `curl`
+  and tests, not yet with Claude Code itself.
+- **`preview-folder.test.mjs` fails on macOS** (one test expects `C:\\work\\atlas` to be a full
+  path). It failed before the work of 2026-12-10 evening too; Windows-only.
 - **GitHub is github.com** for the first deployment. GitHub Enterprise Server is untested.
 - **GitHub fine-grained tokens** cannot read check runs or notifications. See
   [adr/0005-github-authentication.md](adr/0005-github-authentication.md).

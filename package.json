@@ -12,10 +12,14 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @prodometer/desktop",
+    "dev:rust": "node tools/dev-rust.mjs",
+    "desktop": "cargo tauri dev",
+    "desktop:build": "cargo tauri build",
     "build": "npm run build -w @prodometer/desktop",
     "typecheck": "npm run typecheck -w @prodometer/desktop",
     "test": "npm run test:schema && npm run test -w @prodometer/desktop",
     "test:schema": "node --test \"tools/schema-tests/*.test.mjs\"",
-    "test:ui": "npm run test -w @prodometer/desktop"
+    "test:ui": "npm run test -w @prodometer/desktop",
+    "test:rust": "cargo test"
   }
 }

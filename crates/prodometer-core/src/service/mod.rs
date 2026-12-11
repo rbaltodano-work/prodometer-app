@@ -7,27 +7,34 @@
 //! Every area of the interface has a service here: workspaces, projects, repositories,
 //! milestones, tasks, the activity history, communications, business value, agent
 //! credentials and sessions, context records and proposals, the Inbox, the Overview,
-//! search and progress reports. Repository documents, Git and GitHub belong to
-//! integrations not built yet.
+//! search and progress reports, repository documents, Git status and diffs, the review of a
+//! task's changes, and pull-request status from GitHub through the integrations.
 
 mod agents;
 mod clock;
 mod communications;
 mod context;
+mod documents;
 mod error;
 mod inbox;
 mod projects;
 pub mod records;
 mod registry;
 mod report;
+mod review;
 mod search;
 mod tasks;
 mod value;
 mod workspace;
 
 pub use clock::{new_id, Clock, ManualClock, SystemClock};
+pub use documents::{
+    is_automatic_document, ContextDocument, ContextDocumentContent, DocumentCandidate, DocumentList,
+    UnreadableRepository,
+};
 pub use error::{ServiceError, ServiceResult};
 pub use registry::RegistryService;
+pub use review::{CommitChanges, GithubSettings, ReviewFile, TaskChanges};
 pub use workspace::WorkspaceService;
 
 #[cfg(test)]

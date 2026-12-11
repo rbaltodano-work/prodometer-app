@@ -1,0 +1,25 @@
+[package]
+name = "prodometer-desktop"
+description = "The Prodometer desktop application: a window around the interface, the Rust core and the local MCP endpoint."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+prodometer-app = { path = "../../../crates/prodometer-app" }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+# Used from Rust only; no permission for either is granted to the page.
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[features]
+# Set by `cargo tauri build`: serve the built interface from the app instead of the dev server.
+custom-protocol = ["tauri/custom-protocol"]

@@ -11,7 +11,8 @@ use super::actor::Actor;
 use super::date::Date;
 use super::error::RuleViolation;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ValueCategory {
     /// A quote or list price for buying instead of building. Reference only.
     VendorQuote,
@@ -62,13 +63,15 @@ impl ValueCategory {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Certainty {
     Projected,
     Verified,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Cadence {
     OneTime,
     Monthly,
@@ -275,7 +278,8 @@ fn year_total(amount: i128, months: i128, cadence: Cadence) -> i128 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ByCertainty {
     pub projected: i64,
     pub verified: i64,

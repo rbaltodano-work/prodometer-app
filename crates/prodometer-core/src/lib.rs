@@ -10,8 +10,10 @@
 //! * [`persistence`] — opening SQLite files and applying the schema in `migrations/`.
 //! * [`service`] — the operations adapters call. Each takes an `Actor`, checks the domain
 //!   rules and reads or writes the database.
-//! * integrations (Git, GitHub, repository files, credential store) — not started.
+//! * [`integrations`] — the `git` program and Markdown files in linked repositories.
+//!   GitHub and the OS credential store are not built yet.
 
 pub mod domain;
+pub mod integrations;
 pub mod persistence;
 pub mod service;

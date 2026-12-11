@@ -358,7 +358,7 @@ describe('review', () => {
     renderApp(client, `#/tasks?task=${task.id}`);
 
     await user.click(await screen.findByRole('button', { name: 'Request changes' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Say what needs to change.');
+    expect((await screen.findByRole('alert')).textContent).toBe('Say what needs to change, here or on the lines that need it.');
     expect((await client.getTask(task.id)).status).toBe('in_review');
 
     await user.type(screen.getByLabelText(/^Note/), 'Handle self-intersecting parcels.');

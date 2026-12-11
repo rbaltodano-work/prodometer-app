@@ -19,12 +19,16 @@ import type {
   Assignee,
   Capabilities,
   ChecklistItem,
+  CommentAnchor,
+  CommitChanges,
   Communication,
   ContextDocument,
   ContextDocumentContent,
   ContextProposal,
   ContextRecord,
+  DiffRequest,
   DocumentOutline,
+  GithubSettings,
   Id,
   IsoDate,
   Milestone,
@@ -37,6 +41,7 @@ import type {
   Project,
   ProjectDetail,
   ProjectSummary,
+  PullRequestStatus,
   Repository,
   RepositoryDiff,
   RepositoryStatus,
@@ -45,9 +50,11 @@ import type {
   ReportRepository,
   ReportRequest,
   ReportTask,
+  ReviewFocus,
   SearchKind,
   SearchResult,
   Task,
+  TaskChanges,
   TaskComment,
   TaskDetail,
   TaskLink,
@@ -56,7 +63,7 @@ import type {
   ValueSummary,
   Workspace,
 } from '../../domain/types';
-import { CHANNELS, CONTEXT_CATEGORIES, OTHER_WORK_KINDS, PRIORITIES, PROGRESS_METHODS, PROJECT_COLORS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES } from '../../domain/types';
+import { CHANNELS, CONTEXT_CATEGORIES, DIFF_SOURCES, OTHER_WORK_KINDS, PRIORITIES, PROGRESS_METHODS, PROJECT_COLORS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES } from '../../domain/types';
 import { ProdometerError, type ProdometerClient, type ProjectInput, type TaskInput, type ValueEntryInput } from '../client';
 import {
   assessAttention,
@@ -71,7 +78,9 @@ import {
   isValidDate,
   localDate,
   normalizeScope,
+  outsideScopes,
   rankBetween,
+  type DeclaredScope,
   summarizeValue,
   type ReportedStatus,
 } from './rules';
@@ -152,6 +161,12 @@ interface WorkspaceData {
   communications: StoredCommunication[];
   communicationTasks: Array<{ communicationId: Id; taskId: Id }>;
   valueEntries: ValueEntry[];
+  /** Files of a task's commits the person marked as looked at (task_file_viewed). */
+  viewedFiles: Array<{ taskId: Id; commitSha: string; path: string; viewedAt: number }>;
+  /** What the agent asked the reviewer to look at closely (task_review_focus), in order. */
+  reviewFocus: Array<{ taskId: Id; path: string; note: string }>;
+  /** When each task was last submitted for review (task.review_submitted_at). */
+  reviewSubmittedAt: Record<Id, number>;
 }
 
 interface Registry {
@@ -165,7 +180,7 @@ const workspaceKey = (id: Id) => `prodometer.workspace.v1.${id}`;
 const emptyWorkspace = (): WorkspaceData => ({
   projects: [], taskCounters: {}, repositories: [], milestones: [], tasks: [], checklist: [], comments: [], links: [],
   dependencies: [], contextRecords: [], contextDocuments: [], proposals: [], sessions: [], credentials: [], activity: [], notifications: [],
-  communications: [], communicationTasks: [], valueEntries: [],
+  communications: [], communicationTasks: [], valueEntries: [], viewedFiles: [], reviewFocus: [], reviewSubmittedAt: {},
 });
 
 /** A row of `context_document`, plus the last-seen size and modification time for display. */
@@ -219,6 +234,33 @@ const checkDate = (value: IsoDate | null | undefined, field: string, label: stri
   if (!isValidDate(value)) fail('invalid_input', `${label} must be a valid date.`, field);
   return value;
 };
+
+/** A focus path names a file, or a folder of files (review.rs `covers_path`). */
+function coversPath(focus: string, path: string): boolean {
+  const f = focus.toLowerCase();
+  const p = path.toLowerCase();
+  return p === f || p.startsWith(`${f}/`);
+}
+
+/** The files an agent asks the reviewer to look at (tasks.rs `check_focus`). */
+function checkFocus(focus: ReviewFocus[]): ReviewFocus[] {
+  if (focus.length > 50) fail('invalid_input', 'Name at most 50 files to look at closely.', 'look_closely');
+  const checked: ReviewFocus[] = [];
+  for (const item of focus) {
+    let segments: string[];
+    try {
+      segments = normalizeScope(item.path);
+    } catch {
+      return fail('invalid_input', `"${item.path.trim()}" is not a path inside the repository.`, 'look_closely');
+    }
+    if (segments.length === 0) fail('invalid_input', 'Name a file or folder for each thing to look at closely.', 'look_closely');
+    const note = (item.note ?? '').trim();
+    if ([...note].length > 1000) fail('invalid_input', 'Keep each note to 1,000 characters.', 'look_closely');
+    const path = segments.join('/');
+    if (!checked.some((c) => c.path === path)) checked.push({ path, note });
+  }
+  return checked;
+}
 
 function oneOf<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T, field: string): T {
   if (value === undefined) return fallback;
@@ -681,16 +723,21 @@ export class MemoryClient implements ProdometerClient {
     return { repositoryId: id, ...(await this.git.read(repository.localPath)) };
   }
 
-  async repositoryDiff(id: Id): Promise<RepositoryDiff> {
+  async repositoryDiff(id: Id, request: DiffRequest = { source: 'upstream' }): Promise<RepositoryDiff> {
     const repository = this.data().repositories.find((r) => r.id === id) ?? fail('not_found', 'Repository not found.');
+    const source = oneOf(request.source, DIFF_SOURCES, 'upstream', 'source');
+    if (source === 'commit' && !/^[0-9a-f]{7,64}$/.test((request.commit ?? '').trim().toLowerCase())) {
+      fail('invalid_input', 'Unknown comparison, or a commit hash is missing.');
+    }
     const checkedAt = this.now();
     if (!repository.localPath) {
-      return { repositoryId: id, ...folderDiff({ state: 'no_folder', checkedAt, message: 'This link has no folder on this computer, so there is nothing to compare.' }) };
+      return { repositoryId: id, ...folderDiff({ source, state: 'no_folder', checkedAt, message: 'This link has no folder on this computer, so there is nothing to compare.' }) };
     }
     if (!this.diffs) {
-      return { repositoryId: id, ...folderDiff({ state: 'unavailable', checkedAt, message: 'This build cannot run Git. Start the preview with npm run dev, or use the desktop app.' }) };
+      return { repositoryId: id, ...folderDiff({ source, state: 'unavailable', checkedAt, message: 'This build cannot run Git. Start the preview with npm run dev, or use the desktop app.' }) };
     }
-    return { repositoryId: id, ...(await this.diffs.diff(this.registry.activeId, id)) };
+    const commit = request.commit?.trim().toLowerCase();
+    return { repositoryId: id, ...(await this.diffs.diff(this.registry.activeId, id, { source, commit, ignoreWhitespace: request.ignoreWhitespace === true })) };
   }
 
   private milestone(id: Id): Milestone {
@@ -777,7 +824,7 @@ export class MemoryClient implements ProdometerClient {
     return {
       ...task,
       checklist: data.checklist.filter((c) => c.taskId === id).map((c) => ({ ...c })),
-      comments: data.comments.filter((c) => c.taskId === id).sort((a, b) => a.createdAt - b.createdAt).map((c) => ({ ...c })),
+      comments: data.comments.filter((c) => c.taskId === id).sort((a, b) => a.createdAt - b.createdAt).map((c) => ({ ...c, anchor: c.anchor ? { ...c.anchor } : null })),
       links: data.links.filter((l) => l.taskId === id).map((l) => ({ ...l })),
       dependsOn: data.dependencies
         .filter((d) => d.taskId === id)
@@ -869,6 +916,7 @@ export class MemoryClient implements ProdometerClient {
     if (to === 'in_review') {
       task.reviewState = 'pending';
       task.reviewNote = null;
+      this.data().reviewSubmittedAt[task.id] = this.now();
     } else if (from === 'in_review' && to !== 'done') {
       task.reviewState = null;
     }
@@ -965,15 +1013,18 @@ export class MemoryClient implements ProdometerClient {
       task.rank = rankBetween(this.lastRank('done', id), null);
       this.log({ eventType: 'task.approved', projectId: task.projectId, entityKind: 'task', entityId: id, description: `You approved ${view.displayId}` });
     } else {
-      if (!trimmed) fail('invalid_input', 'Say what needs to change.', 'note');
+      // Comments on the changed lines since the task was submitted count as the reason.
+      const since = this.data().reviewSubmittedAt[id] ?? 0;
+      const lineComments = this.data().comments.filter((c) => c.taskId === id && c.anchor && c.authorKind === 'human' && c.createdAt >= since).length;
+      if (!trimmed && lineComments === 0) fail('invalid_input', 'Say what needs to change, here or on the lines that need it.', 'note');
       this.setStatus(task, 'in_progress');
       task.reviewState = 'changes_requested';
-      task.reviewNote = trimmed;
+      task.reviewNote = trimmed || null;
       task.rank = rankBetween(this.lastRank('in_progress', id), null);
       this.log({ eventType: 'task.changes_requested', projectId: task.projectId, entityKind: 'task', entityId: id, description: `You requested changes on ${view.displayId}` });
     }
     if (trimmed) {
-      this.data().comments.push({ id: this.newId(), taskId: id, kind: 'review', authorKind: 'human', authorLabel: 'You', body: trimmed, createdAt: this.now() });
+      this.data().comments.push({ id: this.newId(), taskId: id, kind: 'review', authorKind: 'human', authorLabel: 'You', body: trimmed, createdAt: this.now(), anchor: null });
     }
     this.touch(task);
     this.commit();
@@ -1019,7 +1070,7 @@ export class MemoryClient implements ProdometerClient {
   async addComment(taskId: Id, body: string): Promise<void> {
     this.storedTask(taskId);
     this.data().comments.push({
-      id: this.newId(), taskId, kind: 'comment', authorKind: 'human', authorLabel: 'You', body: required(body, 'body', 'Comment'), createdAt: this.now(),
+      id: this.newId(), taskId, kind: 'comment', authorKind: 'human', authorLabel: 'You', body: required(body, 'body', 'Comment'), createdAt: this.now(), anchor: null,
     });
     this.commit();
   }
@@ -1083,6 +1134,116 @@ export class MemoryClient implements ProdometerClient {
     const data = this.data();
     data.links = data.links.filter((l) => l.id !== id);
     this.commit();
+  }
+
+  // ---- Reviewing a task's changes ------------------------------------------
+
+  async taskChanges(taskId: Id, options: { ignoreWhitespace?: boolean } = {}): Promise<TaskChanges> {
+    const data = this.data();
+    const task = this.storedTask(taskId);
+    const links = data.links.filter((l) => l.taskId === taskId && l.kind === 'commit').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    const linked = data.repositories.filter((r) => r.projectId === task.projectId && r.localPath);
+    const repositories = [...linked.filter((r) => r.id === task.repositoryId), ...linked.filter((r) => r.id !== task.repositoryId)];
+    const focus = data.reviewFocus.filter((f) => f.taskId === taskId).map(({ path, note }) => ({ path, note }));
+
+    // The scopes declared by the sessions that worked on the task.
+    const holder = task.assignee?.kind === 'agent' ? task.assignee.sessionId : null;
+    const scopes: DeclaredScope[] = data.sessions
+      .filter((s) => s.id === holder || s.taskId === taskId)
+      .flatMap((s) => s.scopes.flatMap((pattern) => {
+        try {
+          return [{ sessionId: s.id, repositoryId: s.repositoryId, segments: normalizeScope(pattern) }];
+        } catch {
+          return [];
+        }
+      }));
+    const declaredScope = [...new Set(scopes.map((s) => (s.segments.length === 0 ? '.' : s.segments.join('/'))))].sort();
+
+    const commits: CommitChanges[] = [];
+    const outsideAll = new Set<string>();
+    for (const link of links) {
+      const sha = link.commitSha!;
+      const changes = await this.commitChanges(sha, repositories, options.ignoreWhitespace === true);
+      const outside = scopes.length === 0 ? new Set<string>() : new Set(outsideScopes(changes.files.map((f) => f.path), scopes, changes.repositoryId));
+      for (const file of changes.files) {
+        file.viewed = data.viewedFiles.some((v) => v.taskId === taskId && v.commitSha === sha && v.path === file.path);
+        file.focusNote = focus.find((f) => coversPath(f.path, file.path))?.note ?? null;
+        file.outsideScope = outside.has(file.path);
+      }
+      outside.forEach((p) => outsideAll.add(p));
+      commits.push(changes);
+    }
+    return { taskId, checkedAt: this.now(), commits, focus, declaredScope, outsideScope: [...outsideAll].sort() };
+  }
+
+  private async commitChanges(sha: string, repositories: Repository[], ignoreWhitespace: boolean): Promise<CommitChanges> {
+    const unread = (state: CommitChanges['state'], message: string): CommitChanges => ({ sha, repositoryId: null, repositoryName: null, state, message, commit: null, files: [], omittedFiles: 0 });
+    if (!this.diffs) return unread('unavailable', 'This build cannot run Git. Start the preview with npm run dev, or use the desktop app.');
+    if (repositories.length === 0) return unread('no_folder', 'The project has no repository folder on this computer, so the commit cannot be read.');
+    for (const repository of repositories) {
+      const diff = await this.diffs.diff(this.registry.activeId, repository.id, { source: 'commit', commit: sha, ignoreWhitespace });
+      if (diff.state === 'no_commit' || (diff.state === 'error' && /not linked|not a Git repository|does not exist/i.test(diff.message ?? ''))) continue;
+      return {
+        sha, repositoryId: repository.id, repositoryName: repository.name,
+        state: diff.state === 'ok' || diff.state === 'too_large' || diff.state === 'git_missing' ? diff.state : 'error',
+        message: diff.message, commit: diff.commit,
+        files: diff.files.map((file) => ({ ...file, viewed: false, focusNote: null, outsideScope: false })),
+        omittedFiles: diff.omittedFiles,
+      };
+    }
+    return unread('not_found', 'No linked repository on this computer has this commit. It may not be fetched yet, or it may be in a folder the project does not link.');
+  }
+
+  async addLineComment(taskId: Id, anchor: CommentAnchor, body: string): Promise<void> {
+    const task = this.storedTask(taskId);
+    const data = this.data();
+    const commitSha = (anchor.commitSha ?? '').trim().toLowerCase();
+    if (!/^[0-9a-f]{7,64}$/.test(commitSha)) fail('invalid_input', 'A commit is 7 to 64 hexadecimal characters.', 'sha');
+    const path = (anchor.path ?? '').trim();
+    if (!path || path.length > 1024 || path.startsWith('/')) fail('invalid_input', 'Give the file’s path in the repository.', 'path');
+    if (!Number.isInteger(anchor.lineStart) || anchor.lineStart < 1 || !Number.isInteger(anchor.lineEnd) || anchor.lineEnd < anchor.lineStart) {
+      fail('invalid_input', 'Pick the lines the comment is about.', 'lines');
+    }
+    if (anchor.side !== 'old' && anchor.side !== 'new') fail('invalid_input', 'Pick the lines the comment is about.', 'lines');
+    const text = required(body, 'body', 'Comment');
+    if (!data.links.some((l) => l.taskId === taskId && l.kind === 'commit' && l.commitSha === commitSha)) fail('invalid_input', 'That commit is not linked to this task.', 'commitSha');
+    if (anchor.repositoryId && !data.repositories.some((r) => r.id === anchor.repositoryId && r.projectId === task.projectId)) {
+      fail('invalid_input', 'That repository does not belong to this project.', 'repositoryId');
+    }
+    const stored: CommentAnchor = { repositoryId: anchor.repositoryId ?? null, commitSha, path, side: anchor.side, lineStart: anchor.lineStart, lineEnd: anchor.lineEnd };
+    data.comments.push({ id: this.newId(), taskId, kind: 'comment', authorKind: 'human', authorLabel: 'You', body: text, createdAt: this.now(), anchor: stored });
+    const lines = stored.lineStart === stored.lineEnd ? `line ${stored.lineStart}` : `lines ${stored.lineStart}–${stored.lineEnd}`;
+    this.log({ eventType: 'task.line_comment', projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `Comment on ${path} ${lines} in ${this.toTask(task).displayId}` });
+    this.commit();
+  }
+
+  async setFileViewed(taskId: Id, commitSha: string, path: string, viewed: boolean): Promise<void> {
+    this.storedTask(taskId);
+    const data = this.data();
+    const sha = commitSha.trim().toLowerCase();
+    if (!/^[0-9a-f]{7,64}$/.test(sha)) fail('invalid_input', 'A commit is 7 to 64 hexadecimal characters.', 'sha');
+    const file = path.trim();
+    if (!file || file.length > 1024 || file.startsWith('/')) fail('invalid_input', 'Give the file’s path in the repository.', 'path');
+    if (!data.links.some((l) => l.taskId === taskId && l.kind === 'commit' && l.commitSha === sha)) fail('invalid_input', 'That commit is not linked to this task.', 'commitSha');
+    data.viewedFiles = data.viewedFiles.filter((v) => !(v.taskId === taskId && v.commitSha === sha && v.path === file));
+    if (viewed) data.viewedFiles.push({ taskId, commitSha: sha, path: file, viewedAt: this.now() });
+    this.commit();
+  }
+
+  async pullRequestStatus(linkId: Id): Promise<PullRequestStatus> {
+    const link = this.data().links.find((l) => l.id === linkId && l.kind === 'pull_request') ?? fail('not_found', 'Pull request link not found.');
+    return {
+      url: link.url ?? '', state: 'unavailable', message: 'The browser preview cannot run the GitHub CLI. Pull request status is shown in the desktop app.', checkedAt: this.now(),
+      number: null, title: null, prState: null, isDraft: false, reviewDecision: null, checks: { passed: 0, failed: 0, pending: 0, skipped: 0 }, failingChecks: [],
+    };
+  }
+
+  async githubSettings(): Promise<GithubSettings> {
+    return { enabled: false, cliVersion: null };
+  }
+
+  async setGithubEnabled(_enabled: boolean): Promise<GithubSettings> {
+    return fail('unavailable', 'Reading pull requests from GitHub needs the desktop app: the browser preview cannot run the GitHub CLI.');
   }
 
   // ---- Activity and Inbox -------------------------------------------------
@@ -1836,7 +1997,7 @@ export class MemoryClient implements ProdometerClient {
       const task = this.storedTask(taskId);
       const session = this.data().sessions.find((s) => s.id === sessionId) ?? fail('not_found', 'Session not found.');
       session.lastSeenAt = this.now();
-      this.data().comments.push({ id: this.newId(), taskId, kind: 'progress', authorKind: 'agent', authorLabel: session.agentName, body: note, createdAt: this.now() });
+      this.data().comments.push({ id: this.newId(), taskId, kind: 'progress', authorKind: 'agent', authorLabel: session.agentName, body: note, createdAt: this.now(), anchor: null });
       this.log({ eventType: 'agent.progress', source: 'agent', actorLabel: session.agentName, projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `${session.agentName} reported progress on ${this.toTask(task).displayId}` });
       this.commit();
     },
@@ -1849,19 +2010,22 @@ export class MemoryClient implements ProdometerClient {
       session.reportedStatus = 'blocked';
       session.lastSeenAt = this.now();
       this.touch(task);
-      this.data().comments.push({ id: this.newId(), taskId, kind: 'blocker', authorKind: 'agent', authorLabel: session.agentName, body: reason, createdAt: this.now() });
+      this.data().comments.push({ id: this.newId(), taskId, kind: 'blocker', authorKind: 'agent', authorLabel: session.agentName, body: reason, createdAt: this.now(), anchor: null });
       this.log({ eventType: 'agent.blocker', source: 'agent', actorLabel: session.agentName, projectId: task.projectId, entityKind: 'task', entityId: taskId, description: `${session.agentName} reported a blocker on ${this.toTask(task).displayId}` });
       this.commit();
     },
 
     /** An agent can take a task as far as In Review and no further. */
-    submitForReview: (taskId: Id, sessionId: Id, summary: string): void => {
+    submitForReview: (taskId: Id, sessionId: Id, summary: string, focus: ReviewFocus[] = []): void => {
       const task = this.storedTask(taskId);
       const session = this.data().sessions.find((s) => s.id === sessionId) ?? fail('not_found', 'Session not found.');
       if (task.assignee?.kind !== 'agent' || task.assignee.sessionId !== sessionId) fail('forbidden', 'Submitting for review is only allowed for the session that has claimed the task.');
       if (task.status !== 'in_progress') fail('invalid_state', 'Only a task that is In Progress can be submitted for review.');
+      const checked = checkFocus(focus);
       this.setStatus(task, 'in_review');
       task.reviewSummary = summary;
+      const data = this.data();
+      data.reviewFocus = [...data.reviewFocus.filter((f) => f.taskId !== taskId), ...checked.map((f) => ({ taskId, ...f }))];
       task.rank = rankBetween(this.lastRank('in_review', taskId), null);
       session.reportedStatus = 'awaiting_review';
       session.lastSeenAt = this.now();
