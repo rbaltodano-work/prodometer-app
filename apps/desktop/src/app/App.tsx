@@ -11,7 +11,7 @@ import { SearchDialog } from '../features/search/SearchDialog';
 import { ShortcutsDialog } from '../features/search/Shortcuts';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { TaskDialog } from '../features/tasks/TaskDialog';
-import { NewTaskDialog } from '../features/tasks/TaskForm';
+import { NewTaskDialog, startStatusOf } from '../features/tasks/TaskForm';
 import { TasksPage } from '../features/tasks/TasksPage';
 import { EmptyPage } from '../ui/components';
 import { useLoad } from './client';
@@ -233,8 +233,9 @@ export function App() {
       {creating === 'task' ? (
         <NewTaskDialog
           projectId={route.query.get('project') ?? onProjectPage ?? undefined}
-          onClose={() => setQuery(route, { new: null, project: null })}
-          onCreated={(task) => (window.location.hash = hrefWithQuery(route, { new: null, project: null, task: task.id }))}
+          status={startStatusOf(route.query.get('status'))}
+          onClose={() => setQuery(route, { new: null, project: null, status: null })}
+          onCreated={(task) => (window.location.hash = hrefWithQuery(route, { new: null, project: null, status: null, task: task.id }))}
         />
       ) : null}
       {creating === 'project' ? (

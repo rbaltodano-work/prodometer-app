@@ -9,7 +9,7 @@ import { SOURCE_LABEL, formatDateTime, timeAgo } from '../../ui/format';
 import { Select } from '../../ui/Select';
 import type { LucideIcon } from 'lucide-react';
 import { ACTOR_ICON, ALL_ICON, COMMIT_ICON, CONTEXT_ICON, GITHUB_ICON, PROJECT_ICON, REQUEST_ICON, TASK_ICON, VALUE_ICON } from '../../ui/icons';
-import { DatePicker } from '../../ui/DatePicker';
+import { DateRangePicker } from '../../ui/DatePicker';
 
 const PAGE = 50;
 
@@ -98,8 +98,18 @@ export function ActivityList({ projectId }: { projectId?: Id }) {
           options={[{ value: '', label: 'Every kind', icon: ALL_ICON }, ...KINDS.map((kind) => ({ value: kind.prefix, label: kind.label, icon: kind.icon }))]}
           onChange={reset(setPrefix)}
         />
-        <DatePicker aria-label="From date" max={to} value={from} onChange={reset(setFrom)} />
-        <DatePicker aria-label="To date" min={from} value={to} onChange={reset(setTo)} />
+        <DateRangePicker
+          aria-label="Dates"
+          placeholder="Any dates"
+          openEnded
+          start={from}
+          end={to}
+          onChange={(range) => {
+            setFrom(range.start);
+            setTo(range.end);
+            setLimit(PAGE);
+          }}
+        />
       </div>
 
       <ErrorNote error={page.error} />

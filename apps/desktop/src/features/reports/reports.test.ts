@@ -66,6 +66,13 @@ describe('range presets', () => {
     expect(presetRange('last_month', '2026-01-15')).toEqual({ start: '2025-12-01', end: '2025-12-31' });
     expect(presetRange('this_week', '2026-12-06')).toEqual({ start: '2026-12-06', end: '2026-12-06' });
   });
+
+  it('give today alone, and all time from the day the workspace was created', () => {
+    expect(presetRange('today', '2026-12-10')).toEqual({ start: '2026-12-10', end: '2026-12-10' });
+    expect(presetRange('all_time', '2026-12-10', '2026-03-14')).toEqual({ start: '2026-03-14', end: '2026-12-10' });
+    expect(presetRange('all_time', '2026-12-10')).toEqual({ start: '2026-12-10', end: '2026-12-10' });
+    expect(presetRange('all_time', '2026-12-10', '2027-01-01')).toEqual({ start: '2026-12-10', end: '2026-12-10' });
+  });
 });
 
 describe('report wording', () => {

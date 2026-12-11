@@ -5,10 +5,10 @@
 // the core has no time zone of its own; the core decides what counts.
 
 import { useState, type FormEvent } from 'react';
-import { useAct } from '../../app/client';
+import { useAct, useLoad } from '../../app/client';
 import { dateIn, reportSpan, timeZoneLabel, useTimeZone } from '../../app/timeZone';
 import type { Id } from '../../domain/types';
-import { DatePicker } from '../../ui/DatePicker';
+import { DateRangePicker } from '../../ui/DatePicker';
 import { Dialog, ErrorNote, Field, fieldError } from '../../ui/components';
 import { downloadFile } from '../../ui/download';
 import { Select } from '../../ui/Select';
@@ -22,19 +22,25 @@ export function ReportDialog({ project, onClose }: { project: { id: Id; name: st
   const act = useAct();
   const [zone] = useTimeZone();
   const today = dateIn(Date.now(), zone);
+  const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
+  const active = workspaces.data?.workspaces.find((w) => w.id === workspaces.data?.activeId);
+  const firstDay = active ? dateIn(active.createdAt, zone) : today;
   const [preset, setPreset] = useState<RangePreset>('this_week');
-  const [range, setRange] = useState(() => presetRange('this_week', today));
+  const [custom, setCustom] = useState(() => presetRange('this_week', today));
+  // A ready-made range is worked out on every render, so All time fills in once the
+  // workspace has loaded and Today stays today.
+  const range = preset === 'custom' ? custom : presetRange(preset, today, firstDay);
   const [scope, setScope] = useState<Scope>('project');
   const [done, setDone] = useState<string | null>(null);
 
   function choosePreset(next: RangePreset) {
+    if (next === 'custom') setCustom(range);
     setPreset(next);
-    if (next !== 'custom') setRange(presetRange(next, today));
   }
 
-  function chooseDate(which: 'start' | 'end', value: string) {
+  function chooseDates(next: { start: string; end: string }) {
     setPreset('custom');
-    setRange((r) => ({ ...r, [which]: value }));
+    setCustom(next);
   }
 
   function submit(event: FormEvent) {
@@ -66,16 +72,11 @@ export function ReportDialog({ project, onClose }: { project: { id: Id; name: st
         <Field label="Range">
           <Select value={preset} options={RANGE_PRESETS.map((p) => ({ value: p, label: RANGE_PRESET_LABEL[p] }))} onChange={choosePreset} aria-label="Range" />
         </Field>
-        <div className="form-row">
-          <Field label="From" error={fieldError(act.error, 'start')}>
-            <DatePicker value={range.start} max={range.end || today} onChange={(v) => chooseDate('start', v)} aria-label="First day" />
-          </Field>
-          <Field label="To" error={fieldError(act.error, 'end')}>
-            <DatePicker value={range.end} min={range.start || undefined} max={today} onChange={(v) => chooseDate('end', v)} aria-label="Last day" />
-          </Field>
-        </div>
+        <Field label="Days" error={fieldError(act.error, 'start') ?? fieldError(act.error, 'end')}>
+          <DateRangePicker start={range.start} end={range.end} onChange={chooseDates} aria-label="Days" />
+        </Field>
         <p className="field-hint">
-          Each day runs from 12:00 AM to midnight, {timeZoneLabel(zone, Date.now())}; a range that ends today runs to now. Change the time zone in Settings.
+          Each day runs from 12:00 AM to midnight, {timeZoneLabel(zone, Date.now())}; a range that ends today or later runs to now. Change the time zone in Settings.
         </p>
         <Field label="Covers">
           <Select<Scope>

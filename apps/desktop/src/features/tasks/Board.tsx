@@ -19,7 +19,9 @@ import { confettiFrom } from '../../ui/confetti';
 import { Select } from '../../ui/Select';
 import { Ticker } from '../../ui/Ticker';
 import { ACTOR_ICON, ALL_ICON, PRIORITY_ICON, PROJECT_ICON, UNASSIGNED_ICON, enumOptions } from '../../ui/icons';
+import { Plus } from 'lucide-react';
 import { TaskCardFace, type TaskCardProps } from './TaskCard';
+import { startStatusOf } from './TaskForm';
 
 type AssigneeFilter = 'anyone' | 'me' | 'agents' | 'unassigned';
 
@@ -335,7 +337,13 @@ export function Board({ projectId }: { projectId?: Id }) {
               // Cards from the slot down slide out of the way.
               const shiftFrom = here?.beforeId ? list.findIndex((t) => t.id === here.beforeId) : list.length;
               return (
-                <Column key={status} status={status} tasks={list} slotAtEnd={here !== null && here.beforeId === null}>
+                <Column
+                  key={status}
+                  status={status}
+                  tasks={list}
+                  slotAtEnd={here !== null && here.beforeId === null}
+                  onAdd={startStatusOf(status) ? () => setQuery(route, { new: 'task', status, project: projectId ?? null }) : undefined}
+                >
                   {list.map((task, index) => (
                     <Card
                       key={task.id}
@@ -360,13 +368,19 @@ export function Board({ projectId }: { projectId?: Id }) {
   );
 }
 
-function Column({ status, tasks, slotAtEnd, children }: { status: TaskStatus; tasks: Task[]; slotAtEnd: boolean; children: React.ReactNode }) {
+/** `onAdd` is absent for columns a task cannot be created in (In Review, Done). */
+function Column({ status, tasks, slotAtEnd, onAdd, children }: { status: TaskStatus; tasks: Task[]; slotAtEnd: boolean; onAdd: (() => void) | undefined; children: React.ReactNode }) {
   const { setNodeRef } = useDroppable({ id: `col:${status}` });
   return (
     <section className="column" ref={setNodeRef} data-flip={`col:${status}`} data-slot-end={slotAtEnd} aria-label={`${TASK_STATUS_LABEL[status]}, ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}>
       <div className="column-header">
         {TASK_STATUS_LABEL[status]}
         <span className="count"><Ticker value={tasks.length} /></span>
+        {onAdd ? (
+          <button type="button" className="column-add" aria-label={`New task in ${TASK_STATUS_LABEL[status]}`} title={`New task in ${TASK_STATUS_LABEL[status]}`} onClick={onAdd}>
+            <Plus aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
       <ul className="column-cards">
         {children}

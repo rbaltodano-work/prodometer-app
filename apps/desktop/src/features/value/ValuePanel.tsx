@@ -12,7 +12,7 @@ import { Dialog, ErrorNote, Field, Loading, Section, fieldError } from '../../ui
 import { CADENCE_LABEL, VALUE_CATEGORY_LABEL, formatDate, formatHours, formatMoney, parseMoney, todayIso } from '../../ui/format';
 import { Select } from '../../ui/Select';
 import { CADENCE_ICON, CERTAINTY_ICON, VALUE_CATEGORY_ICON, enumOptions } from '../../ui/icons';
-import { DatePicker } from '../../ui/DatePicker';
+import { DateRangePicker } from '../../ui/DatePicker';
 import { CountOf, Ticker } from '../../ui/Ticker';
 
 export function ValueFigures({ summary }: { summary: ValueSummary }) {
@@ -160,11 +160,16 @@ function EntryDialog({ projectId, entry, onClose }: { projectId: Id; entry?: Val
           </div>
         )}
         <div className="form-row">
-          <Field label="From" error={fieldError(act.error, 'periodStart')}>
-            <DatePicker value={periodStart} onChange={setPeriodStart} />
-          </Field>
-          <Field label="Until" error={fieldError(act.error, 'periodEnd')}>
-            <DatePicker min={periodStart} value={periodEnd} onChange={setPeriodEnd} />
+          <Field label="Period" error={fieldError(act.error, 'periodStart') ?? fieldError(act.error, 'periodEnd')}>
+            <DateRangePicker
+              openEnded
+              start={periodStart}
+              end={periodEnd}
+              onChange={(range) => {
+                setPeriodStart(range.start);
+                setPeriodEnd(range.end);
+              }}
+            />
           </Field>
           {cadence === 'one_time' || isQualitative ? null : (
             <Field label="Yearly increase, %" error={fieldError(act.error, 'escalationBps')}>
@@ -220,9 +225,15 @@ export function ValuePanel({ projectId }: { projectId: Id }) {
         note="Projected and verified amounts are never added together. A vendor quote is a comparison, not a saving. Recurring figures count once for each whole month or year inside the period."
         actions={
           <div className="inline-form">
-            <DatePicker aria-label="Period start" value={start} onChange={setStart} />
-            <span className="faint">to</span>
-            <DatePicker aria-label="Period end" min={start} value={end} onChange={setEnd} />
+            <DateRangePicker
+              aria-label="Period"
+              start={start}
+              end={end}
+              onChange={(range) => {
+                setStart(range.start);
+                setEnd(range.end);
+              }}
+            />
           </div>
         }
       >

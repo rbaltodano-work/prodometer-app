@@ -244,6 +244,26 @@ describe('board', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it("adds a card from a column's plus, with that column chosen", async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    await client.createTask({ projectId: project.id, title: 'Existing' });
+    renderApp(client, '#/tasks');
+
+    // Columns a task cannot be created in have no plus.
+    const review = await screen.findByRole('region', { name: 'In Review, 0 tasks' });
+    expect(within(review).queryByRole('button', { name: /New task in/ })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Done, 0 tasks' })).queryByRole('button', { name: /New task in/ })).toBeNull();
+
+    await user.click(within(screen.getByRole('region', { name: 'In Progress, 0 tasks' })).getByRole('button', { name: 'New task in In Progress' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: 'Column' }).textContent).toContain('In Progress');
+    await user.type(within(dialog).getByLabelText('Title'), 'Boundary snapping');
+    await user.click(within(dialog).getByRole('button', { name: 'Create task' }));
+
+    await waitFor(async () => expect((await client.listTasks()).map((t) => [t.title, t.status])).toEqual([['Existing', 'backlog'], ['Boundary snapping', 'in_progress']]));
+  });
+
   it('keeps a blocked task in its column and marks it', async () => {
     const { client, project } = await withProject();
     const task = await client.createTask({ projectId: project.id, title: 'Feed authentication', status: 'in_progress' });

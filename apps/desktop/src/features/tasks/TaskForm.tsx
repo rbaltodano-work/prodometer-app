@@ -16,18 +16,23 @@ const START_STATUSES: Array<{ value: StartStatus; label: string }> = [
   { value: 'in_progress', label: 'In Progress' },
 ];
 
+/** A column a new task can start in; In Review and Done are reached by working the task. */
+export function startStatusOf(value: string | null | undefined): StartStatus | undefined {
+  return START_STATUSES.find((s) => s.value === value)?.value;
+}
+
 /**
  * Creates a task. When `from` is given, the task is created from that captured request,
- * which links the two and marks the request as converted.
+ * which links the two and marks the request as converted. `status` is the column it starts in.
  */
-export function NewTaskDialog({ projectId, from, onClose, onCreated }: { projectId?: Id | undefined; from?: Communication; onClose: () => void; onCreated?: (task: Task) => void }) {
+export function NewTaskDialog({ projectId, status: startIn, from, onClose, onCreated }: { projectId?: Id | undefined; status?: StartStatus | undefined; from?: Communication; onClose: () => void; onCreated?: (task: Task) => void }) {
   const act = useAct();
   const projects = useLoad(['projects', 'active'], (c) => c.listProjects());
   const [project, setProject] = useState<Id>(projectId ?? from?.projectId ?? '');
   const [title, setTitle] = useState(from?.subject ?? '');
   const [description, setDescription] = useState(from?.body ?? '');
   const [acceptanceCriteria, setAcceptanceCriteria] = useState('');
-  const [status, setStatus] = useState<StartStatus>('backlog');
+  const [status, setStatus] = useState<StartStatus>(startIn ?? 'backlog');
   const [priority, setPriority] = useState<Priority>('medium');
   const [dueDate, setDueDate] = useState('');
 

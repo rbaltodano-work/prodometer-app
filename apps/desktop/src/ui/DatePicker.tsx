@@ -100,7 +100,107 @@ interface DatePickerProps {
   disabled?: boolean;
 }
 
-export function DatePicker({
+interface DateRange {
+  /** ISO dates, or "" for none. */
+  start: string;
+  end: string;
+}
+
+export interface DateRangePickerProps
+  extends Omit<DatePickerProps, "value" | "onChange"> {
+  start: string;
+  end: string;
+  /**
+   * Called once both days are chosen, earlier day first, or with two "" when cleared. With
+   * `openEnded` it may also have one side "".
+   */
+  onChange: (range: DateRange) => void;
+  /**
+   * Lets the range have just a start or just an end: after the first click the calendar offers
+   * "No end date" and "No start date", which keep that one day on its own.
+   */
+  openEnded?: boolean;
+}
+
+export function DatePicker(props: DatePickerProps) {
+  return <Calendar {...props} />;
+}
+
+/**
+ * One field for a span of days. The first click sets the start; moving toward the end fills
+ * the days between week by week, left to right, and the second click sets the end.
+ */
+export function DateRangePicker({
+  start,
+  end,
+  onChange,
+  openEnded,
+  placeholder = "Choose dates",
+  ...rest
+}: DateRangePickerProps) {
+  return (
+    <Calendar
+      {...rest}
+      placeholder={placeholder}
+      value=""
+      onChange={() => undefined}
+      range={{ start, end, onChange, openEnded }}
+    />
+  );
+}
+
+/** How long the fill takes to cross one day. A week takes seven of these. */
+const FILL_MS_PER_DAY = 24;
+/** How long a band takes to pull back or to follow the pointer within a week. */
+const FILL_SETTLE_MS = 90;
+
+const shortDate = (d: number, year: boolean) =>
+  new Date(d * DAY).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    ...(year ? { year: "numeric" } : {}),
+  });
+const rangeInWords = (from: number, to: number) =>
+  from === to
+    ? inWords(from)
+    : `${shortDate(from, parts(from).y !== parts(to).y)} – ${shortDate(to, true)}`;
+
+/** One week's fill: `count` days from column `from`, and how its width should move. */
+interface Band {
+  key: string;
+  from: number;
+  count: number;
+  /** The days it covered before this render. */
+  before: number;
+  ms: number;
+  delay: number;
+}
+
+/** A week's band: set by custom properties, drawn and moved in app.css (`.date-band`). */
+function BandView({ band, backwards }: { band: Band; backwards: boolean }) {
+  return (
+    <span
+      className="date-band"
+      aria-hidden="true"
+      data-on={band.count > 0}
+      data-moving={band.before > 0 && band.count > 0}
+      data-dir={backwards ? "back" : undefined}
+      style={
+        {
+          "--from": band.from,
+          "--count": band.count,
+          // Days to the right of the band, for the upward fill that grows from its right edge.
+          "--end": 7 - band.from - band.count,
+          "--ms": `${band.ms}ms`,
+          "--delay": `${band.delay}ms`,
+        } as CSSProperties
+      }
+    />
+  );
+}
+
+function Calendar({
   value,
   onChange,
   min,
@@ -109,8 +209,14 @@ export function DatePicker({
   className,
   style,
   disabled,
+  range,
   "aria-label": ariaLabel,
-}: DatePickerProps) {
+}: DatePickerProps & {
+  range?: DateRange & {
+    onChange: (r: DateRange) => void;
+    openEnded?: boolean;
+  };
+}) {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [host, setHost] = useState<Element | null>(null);
@@ -124,6 +230,9 @@ export function DatePicker({
   const id = useId();
 
   const selected = valid(value) ? toDay(value) : null;
+  const rangeStart = range && valid(range.start) ? toDay(range.start) : null;
+  const rangeEnd = range && valid(range.end) ? toDay(range.end) : null;
+  const hasRange = rangeStart !== null || rangeEnd !== null;
   const first = valid(min) ? toDay(min) : null;
   const last = valid(max) ? toDay(max) : null;
   const today = todayDay();
@@ -136,6 +245,8 @@ export function DatePicker({
   // The day the calendar shows as chosen. It runs ahead of `value` while the mark glides.
   const [marked, setMarked] = useState<number | null>(selected);
   const [gliding, setGliding] = useState(false);
+  // Range mode: the day the first click set, while the end is still to be chosen.
+  const [anchor, setAnchor] = useState<number | null>(null);
   // Pressing the month's title swaps the days for a page of years; `yearFocus` is the highlighted one.
   const [view, setView] = useState<"days" | "years">("days");
   const [yearFocus, setYearFocus] = useState(0);
@@ -151,8 +262,9 @@ export function DatePicker({
     if (disabled) return;
     // Inside a modal <dialog> the calendar must live in the dialog, or it would sit under it.
     setHost(triggerRef.current?.closest("dialog") ?? document.body);
-    setActive(selected ?? clamp(today));
+    setActive((range ? (rangeStart ?? rangeEnd) : selected) ?? clamp(today));
     setMarked(selected);
+    setAnchor(null);
     setGliding(false);
     setView("days");
     setLeaving(false);
@@ -174,8 +286,48 @@ export function DatePicker({
     [finish],
   );
 
+  function finishRange(from: number, to: number) {
+    if (!range) return;
+    setAnchor(null);
+    close();
+    range.onChange({
+      start: toIso(Math.min(from, to)),
+      end: toIso(Math.max(from, to)),
+    });
+  }
+
+  /**
+   * Picks up one end of the chosen range: the other end stays put as the start of the fill,
+   * and the day moved to ends it, so taking the start past the end makes the old end the new
+   * start. Returns false when `d` is not an end of the chosen range.
+   */
+  function grab(d: number) {
+    if (!range || anchor !== null || !span || off(d)) return false;
+    if (d !== span[0] && d !== span[1]) return false;
+    setAnchor(d === span[0] ? span[1] : span[0]);
+    setActive(d);
+    return true;
+  }
+  // Pressing an end of the range and dragging it: where the press began, and whether the click
+  // that follows the release belongs to that press (it must not also drop the end).
+  const pressed = useRef<number | null>(null);
+  const pressClick = useRef(false);
+
   function pick(d: number) {
     if (off(d) || gliding) return;
+    if (range) {
+      // The first pick sets the start (or picks up an end of the chosen range); the second
+      // sets the end, whichever side of the first it falls.
+      if (anchor === null) {
+        if (!grab(d)) {
+          setAnchor(d);
+          setActive(d);
+        }
+        return;
+      }
+      finishRange(anchor, d);
+      return;
+    }
     if (d === selected) return close();
     onChange(toIso(d));
     const menu = menuRef.current;
@@ -186,6 +338,23 @@ export function DatePicker({
     setGliding(true);
     close();
   }
+
+  function clear() {
+    if (range) range.onChange({ start: "", end: "" });
+    else onChange("");
+  }
+
+  // Range mode: the days to fill. While a start is set it runs from there to the day the
+  // pointer (or the keyboard) is on; otherwise it is the range that was chosen.
+  const span: [number, number] | null = !range
+    ? null
+    : anchor !== null
+      ? [Math.min(anchor, active), Math.max(anchor, active)]
+      : hasRange
+        ? [(rangeStart ?? rangeEnd) as number, (rangeEnd ?? rangeStart) as number]
+        : null;
+  // The fill grows away from the start: downwards, or upwards when the end comes first.
+  const backwards = anchor !== null && active < anchor;
 
   // Put the mark over the chosen day. It glides only when a pick moves it within the shown
   // month; on opening or turning the month it is placed at once.
@@ -283,10 +452,14 @@ export function DatePicker({
     else if (key === "Home") setActive((d) => d - parts(d).weekday);
     else if (key === "End") setActive((d) => d + 6 - parts(d).weekday);
     else if (key === "Enter" || key === " ") pick(active);
-    else if (key === "Escape") close();
-    else if ((key === "Delete" || key === "Backspace") && selected !== null) {
+    // Esc first lets go of a start that was set, then closes.
+    else if (key === "Escape") (anchor !== null ? setAnchor(null) : close());
+    else if (
+      (key === "Delete" || key === "Backspace") &&
+      (range ? hasRange && anchor === null : selected !== null)
+    ) {
       close();
-      onChange("");
+      clear();
     } else if (key === "Tab") {
       close(false);
       handled = false;
@@ -366,6 +539,43 @@ export function DatePicker({
       : setActive((d) => byMonths(d, n));
   const dayId = (d: number) => `${id}-d${d}`;
 
+  // Range mode: each week has a band behind its days, grown and pulled back by its width.
+  // A band that grows waits for the ones before it (nearer the start) to finish, so the fill
+  // runs along the first week, then drops to the next, at one steady pace.
+  const fillMs = reducedMotion() ? 0 : FILL_MS_PER_DAY;
+  const settleMs = reducedMotion() ? 0 : FILL_SETTLE_MS;
+  const bandCounts = useRef(new Map<string, number>());
+  const bandFroms = useRef(new Map<string, number>());
+  const bands: Band[] = weeks.map((_, w) => {
+    const weekStart = gridStart + w * 7;
+    const lo = span ? Math.max(span[0], weekStart) : 1;
+    const hi = span ? Math.min(span[1], weekStart + 6) : 0;
+    const key = `${a.y}-${a.m}-${w}`;
+    const count = lo <= hi ? hi - lo + 1 : 0;
+    return {
+      key,
+      count,
+      from: count ? lo - weekStart : (bandFroms.current.get(key) ?? 0),
+      before: bandCounts.current.get(key) ?? 0,
+      ms: settleMs,
+      delay: 0,
+    };
+  });
+  let elapsed = 0;
+  for (const band of backwards ? [...bands].reverse() : bands) {
+    if (band.count <= band.before) continue;
+    band.ms = (band.count - band.before) * fillMs;
+    band.delay = elapsed;
+    elapsed += band.ms;
+  }
+  // The day the pointer is on fills in as the band reaches it.
+  const cursorBand = bands[Math.floor((active - gridStart) / 7)];
+  const cursorWait = cursorBand && cursorBand.count > cursorBand.before ? cursorBand.delay + cursorBand.ms : 0;
+  useLayoutEffect(() => {
+    bandCounts.current = new Map(bands.map((b) => [b.key, b.count]));
+    for (const b of bands) if (b.count) bandFroms.current.set(b.key, b.from);
+  });
+
   return (
     <>
       <button
@@ -388,12 +598,22 @@ export function DatePicker({
       >
         <span
           className={
-            selected !== null
+            (range ? hasRange : selected !== null)
               ? "select-value"
               : "select-value select-placeholder"
           }
         >
-          {selected !== null ? inWords(selected) : placeholder}
+          {range
+            ? rangeStart !== null && rangeEnd !== null
+              ? rangeInWords(rangeStart, rangeEnd)
+              : rangeStart !== null
+                ? `From ${inWords(rangeStart)}`
+                : rangeEnd !== null
+                  ? `Until ${inWords(rangeEnd)}`
+                  : placeholder
+            : selected !== null
+              ? inWords(selected)
+              : placeholder}
         </span>
         <CalendarDays className="select-icon" aria-hidden="true" />
       </button>
@@ -500,22 +720,46 @@ export function DatePicker({
                 <div
                   ref={gridRef}
                   role="grid"
-                  className={gliding ? "date-grid gliding" : "date-grid"}
+                  className={[
+                    "date-grid",
+                    gliding && "gliding",
+                    range && "range",
+                    anchor !== null && "ranging",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                   tabIndex={-1}
                   aria-label={monthTitle(a.y, a.m)}
                   aria-activedescendant={dayId(active)}
                   onKeyDown={onGridKey}
+                  onPointerUp={(event) => {
+                    // Letting go of a dragged end on another day drops it there. Letting go on
+                    // the day it was pressed on is a click: the end stays picked up for the next.
+                    const from = pressed.current;
+                    pressed.current = null;
+                    // The click after this release is still to come; clear the flag once it has.
+                    window.setTimeout(() => (pressClick.current = false), 0);
+                    const cell = (event.target as HTMLElement).closest<HTMLElement>(
+                      "[data-day]",
+                    );
+                    const to = cell ? Number(cell.dataset.day) : null;
+                    if (from === null || to === null || to === from || off(to))
+                      return;
+                    if (anchor !== null) finishRange(anchor, to);
+                  }}
                 >
-                  <div
-                    ref={markRef}
-                    className={
-                      marked !== null && marked === active
-                        ? "date-mark active"
-                        : "date-mark"
-                    }
-                    data-shown="false"
-                    aria-hidden="true"
-                  />
+                  {range ? null : (
+                    <div
+                      ref={markRef}
+                      className={
+                        marked !== null && marked === active
+                          ? "date-mark active"
+                          : "date-mark"
+                      }
+                      data-shown="false"
+                      aria-hidden="true"
+                    />
+                  )}
                   <div role="row" className="date-row">
                     {WEEKDAYS.map((w) => (
                       <span
@@ -529,13 +773,23 @@ export function DatePicker({
                   </div>
                   {weeks.map((week, w) => (
                     <div role="row" key={w} className="date-row">
+                      {range && bands[w] ? (
+                        <BandView band={bands[w]} backwards={backwards} />
+                      ) : null}
                       {week.map((d) => {
                         const p = parts(d);
+                        const inSpan = !!span && d >= span[0] && d <= span[1];
+                        const edge = !!span && (d === span[0] || d === span[1]);
+                        // The day under the pointer, once the fill has reached it.
+                        const cursor = anchor !== null && d === active && d !== anchor;
                         const cls = [
                           "date-cell",
                           p.m !== a.m && "outside",
                           d === active && "active",
                           d === marked && "selected",
+                          inSpan && "in-range",
+                          edge && "edge",
+                          cursor && "edge-cursor",
                           d === today && "today",
                           off(d) && "off",
                         ]
@@ -547,7 +801,12 @@ export function DatePicker({
                             id={dayId(d)}
                             role="gridcell"
                             data-day={d}
-                            aria-selected={d === marked}
+                            style={
+                              cursor && cursorWait
+                                ? ({ "--wait": `${cursorWait}ms` } as CSSProperties)
+                                : undefined
+                            }
+                            aria-selected={range ? inSpan : d === marked}
                             aria-disabled={off(d) || undefined}
                             aria-label={inWords(d)}
                             className={cls}
@@ -555,7 +814,15 @@ export function DatePicker({
                             onPointerEnter={() =>
                               !off(d) && p.m === a.m && setActive(d)
                             }
-                            onClick={() => pick(d)}
+                            onPointerDown={(event) => {
+                              if (event.button === 0 && grab(d)) {
+                                pressed.current = d;
+                                pressClick.current = true;
+                              }
+                            }}
+                            onClick={() => {
+                              if (!pressClick.current) pick(d);
+                            }}
                           >
                             {p.date}
                           </div>
@@ -565,7 +832,54 @@ export function DatePicker({
                   ))}
                 </div>
               )}
-              {selected !== null && !years ? (
+              {range && !years ? (
+                <div className="date-menu-foot">
+                  <span className="date-range-hint" role="status">
+                    {anchor === null
+                      ? "Choose the first day"
+                      : "Choose the last day"}
+                  </span>
+                  {range.openEnded && anchor !== null ? (
+                    <>
+                      <button
+                        type="button"
+                        className="button button-quiet button-small"
+                        tabIndex={-1}
+                        onClick={() => {
+                          close();
+                          range.onChange({ start: toIso(anchor), end: "" });
+                        }}
+                      >
+                        No end date
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-quiet button-small"
+                        tabIndex={-1}
+                        onClick={() => {
+                          close();
+                          range.onChange({ start: "", end: toIso(anchor) });
+                        }}
+                      >
+                        No start date
+                      </button>
+                    </>
+                  ) : null}
+                  {hasRange && anchor === null ? (
+                    <button
+                      type="button"
+                      className="button button-quiet button-small"
+                      tabIndex={-1}
+                      onClick={() => {
+                        close();
+                        clear();
+                      }}
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              ) : selected !== null && !years ? (
                 <div className="date-menu-foot">
                   <button
                     type="button"
@@ -573,7 +887,7 @@ export function DatePicker({
                     tabIndex={-1}
                     onClick={() => {
                       close();
-                      onChange("");
+                      clear();
                     }}
                   >
                     Clear

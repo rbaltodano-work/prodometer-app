@@ -6,7 +6,7 @@ import { Dialog, ErrorNote, Field, fieldError } from '../../ui/components';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL } from '../../ui/format';
 import { Select } from '../../ui/Select';
 import { PRIORITY_ICON, PROJECT_STATUS_ICON, enumOptions } from '../../ui/icons';
-import { DatePicker } from '../../ui/DatePicker';
+import { DateRangePicker } from '../../ui/DatePicker';
 
 /** A short identifier suggested from the name: "Parcel Atlas" gives "PA", "Atlas" gives "ATLAS". */
 export function suggestKey(name: string): string {
@@ -77,11 +77,16 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
           <Field label="Priority">
             <Select value={priority} options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)} onChange={setPriority} />
           </Field>
-          <Field label="Start" error={fieldError(act.error, 'startDate')}>
-            <DatePicker value={startDate} onChange={setStartDate} />
-          </Field>
-          <Field label="Target" error={fieldError(act.error, 'targetDate')}>
-            <DatePicker min={startDate} value={targetDate} onChange={setTargetDate} />
+          <Field label="Start and target" error={fieldError(act.error, 'startDate') ?? fieldError(act.error, 'targetDate')}>
+            <DateRangePicker
+              openEnded
+              start={startDate}
+              end={targetDate}
+              onChange={(range) => {
+                setStartDate(range.start);
+                setTargetDate(range.end);
+              }}
+            />
           </Field>
         </div>
         {act.error?.code === 'conflict' && project ? (
