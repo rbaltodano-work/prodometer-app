@@ -441,6 +441,33 @@ impl WorkspaceService {
                 .collect())
         })
     }
+
+    /// An agent records something notable in a project's history, such as a decision or a
+    /// milestone reached. Stored as agent-reported: a claim, not a verified fact.
+    pub fn record_project_event(
+        &self,
+        actor: &Actor,
+        project_id: &str,
+        description: &str,
+    ) -> ServiceResult<()> {
+        actor.require_session()?;
+        actor.require_project_write(project_id)?;
+        let description = input::required("description", "Description", description)?;
+        self.write(|tx| {
+            self.check_agent_session(tx, actor)?;
+            self.visible_project(tx, actor, project_id)?;
+            self.log(
+                tx,
+                actor,
+                Event {
+                    event_type: "agent.reported",
+                    project_id: Some(project_id),
+                    entity: actor.session_id().map(|s| ("agent_session", s)),
+                    description,
+                },
+            )
+        })
+    }
 }
 
 // ---- Helpers ----------------------------------------------------------------

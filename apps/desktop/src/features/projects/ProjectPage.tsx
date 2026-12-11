@@ -4,9 +4,9 @@
 import { useState, type FormEvent } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
-import { PRIORITIES, PROGRESS_METHODS, type Id, type Priority, type Project, type ProjectDetail } from '../../domain/types';
+import { PROGRESS_METHODS, type Id, type ProjectDetail } from '../../domain/types';
 import { EmptyPage, ErrorNote, Field, Loading, ProgressBar, ProjectStatusBadge, Section, fieldError } from '../../ui/components';
-import { PRIORITY_LABEL, PROGRESS_METHOD_LABEL, formatDate } from '../../ui/format';
+import { PROGRESS_METHOD_LABEL, formatDate } from '../../ui/format';
 import { ActivityList } from '../activity/ActivityPage';
 import { AgentsPanel } from '../agents/AgentsPanel';
 import { CommunicationList } from '../communications/Communications';
@@ -21,12 +21,11 @@ import { RecentCommitsSection } from './RecentCommits';
 import { RepositoriesTab } from './RepositoriesTab';
 import { Select } from '../../ui/Select';
 import { ReportDialog } from '../reports/ReportDialog';
-import { BACK_ICON, PRIORITY_ICON, PROGRESS_METHOD_ICON, enumOptions } from '../../ui/icons';
+import { BACK_ICON, PROGRESS_METHOD_ICON, enumOptions } from '../../ui/icons';
 import { DatePicker } from '../../ui/DatePicker';
 import { TabIndicator } from '../../ui/TabIndicator';
-import { CountOf, Ticker } from '../../ui/Ticker';
+import { Ticker } from '../../ui/Ticker';
 
-const PRIORITY_OPTIONS = enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON);
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -120,51 +119,19 @@ function OverviewTab({ detail }: { detail: ProjectDetail }) {
   const { project } = detail;
   return (
     <div className="stack">
-      <ProjectAbout project={project}>
-        <dl className="facts">
-          <dt>Key</dt>
-          <dd className="mono">{project.key}</dd>
-          <dt>Priority</dt>
-          <dd>
-            <PriorityPicker project={project} />
-          </dd>
-          <dt>Due Date</dt>
-          <dd>{project.targetDate ? formatDate(project.targetDate) : 'None set'}</dd>
-          <dt>Tasks</dt>
-          <dd>
-            <Ticker value={detail.openTasks} /> open, <Ticker value={detail.inReview} /> in review, <Ticker value={detail.blocked} /> blocked
-          </dd>
-          <dt>Agents</dt>
-          <dd>{detail.activeAgents === 0 ? 'None reporting' : <><CountOf count={detail.activeAgents} one="session" /> reporting</>}</dd>
-        </dl>
-      </ProjectAbout>
-      <div className="columns-2">
-        <ProjectUpNext projectId={project.id} />
+      {/* The project's facts (key, priority, due date, counts) were here; to come back elsewhere. */}
+      <div className="columns-2 project-top">
+        <ProjectAbout project={project} />
         <ProgressSection detail={detail} />
+      </div>
+      <div className="project-next-row">
+        <ProjectUpNext projectId={project.id} />
+        <MilestonesSection detail={detail} />
       </div>
       <RecentCommitsSection detail={detail} />
       <CostComparisonSection projectId={project.id} />
-      <MilestonesSection detail={detail} />
       <DangerSection detail={detail} />
     </div>
-  );
-}
-
-/** The project's priority as its icon and word; clicking it opens the list to change it. */
-function PriorityPicker({ project }: { project: Project }) {
-  const act = useAct();
-  return (
-    <>
-      <Select<Priority>
-        className={`inline-select priority-${project.priority}`}
-        aria-label="Priority"
-        title="Click to change the priority"
-        value={project.priority}
-        options={PRIORITY_OPTIONS}
-        onChange={(priority) => void act.run((c) => c.updateProject(project.id, { priority }))}
-      />
-      <ErrorNote error={act.error} />
-    </>
   );
 }
 

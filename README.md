@@ -18,10 +18,13 @@ Prodometer needs no hosted service, no account and no AI model to do its core jo
 
 ## Status
 
-**Early development.** The user interface runs in a web browser against a stand-in backend
-that keeps its data in that browser. The desktop application, Git and GitHub integration
-and the agent connection are not built yet. See [docs/STATUS.md](docs/STATUS.md) for exactly
-what exists, what has been verified and what has not.
+**Early development.** The desktop application runs on macOS: a Tauri window around the
+interface, the Rust core with one SQLite file per workspace, local Git status and repository
+documents, and the MCP endpoint agents connect to. GitHub is not built yet, and Windows has
+not built the Rust side. The interface also runs in a plain browser against a TypeScript
+stand-in, which needs no Rust: that is the quick way to work on the UI. See
+[docs/STATUS.md](docs/STATUS.md) for exactly what exists, what has been verified and what has
+not.
 
 ## Principles
 
@@ -38,9 +41,14 @@ what exists, what has been verified and what has not.
 crates/prodometer-core/  Domain rules, services, persistence. No UI dependency.
   migrations/            SQL schema for the workspace and registry databases
   src/domain/            Pure rules: authorization, task lifecycle, ranking, value arithmetic
+  src/integrations/      The git program and Markdown files in linked repositories
   src/persistence/sql/   Named SQL statements shared by the core and the schema tests
+crates/prodometer-app/   The running app around the core: the interface's calls (rpc.rs),
+                         the MCP endpoint (mcp.rs, http.rs), and prodometer-dev-server
 apps/desktop/            The user interface (React, TypeScript, Vite)
+  src-tauri/             The desktop shell (Tauri 2)
   src/services/client.ts The one interface the screens depend on
+  src/services/rpc/      The client that forwards to the Rust core (Tauri IPC or dev bridge)
   src/services/memory/   In-browser stand-in for the backend, and the sample workspace
   src/app, features, ui  Shell and routing, the screens, shared components
   src/styles/            Design tokens and component styles
@@ -50,9 +58,6 @@ tools/setup/             setup-windows.cmd: installs everything missing for buil
 tools/schema-tests/      Schema verification (Node built-ins only)
 docs/                    Architecture, security model, MCP reference, decisions, status
 ```
-
-The Tauri shell (`apps/desktop/src-tauri`) and the MCP adapter (`crates/prodometer-mcp`) are
-planned and not yet present.
 
 ## Development
 
@@ -74,14 +79,38 @@ To build and run the desktop application you will additionally need the
 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/): on Windows the Microsoft
 C++ Build Tools and WebView2; on macOS the Xcode command line tools.
 
+### UI work, no Rust needed (the work laptop)
+
 ```sh
 npm install                      # once
 npm run dev                      # the interface in a browser, http://127.0.0.1:5174/
+```
+
+The screens run against the in-browser stand-in, which saves its data as files while the dev
+server runs. Edits to `apps/desktop/src` reload at once. Nothing here needs Rust, Cargo or
+the C++ Build Tools.
+
+### The real app (macOS)
+
+```sh
+npm run desktop                  # the desktop window, with hot reload of the interface
+npm run desktop:build            # target/release/bundle/macos/Prodometer.app
+npm run dev:rust                 # the browser preview against the real Rust core
+```
+
+`npm run desktop` and `desktop:build` need the Tauri CLI once: `cargo install tauri-cli
+--version "^2" --locked`. The desktop app keeps its data in
+`~/Library/Application Support/Prodometer/app` and listens for agents at
+`http://127.0.0.1:7319/mcp`; Settings → Agent access shows the configuration to paste.
+
+### Checks
+
+```sh
 npm run test:ui                  # stand-in backend rules and interface tests
 npm run typecheck
 npm run build                    # production build of the interface
 npm run test:schema              # schema, constraints, triggers, concurrent claim race
-cargo check --all-targets        # type-check the core crate and its tests
+cargo check --all-targets        # type-check the crates and their tests
 cargo clippy --all-targets -- -D warnings
 cargo test                       # needs a linker (the C++ Build Tools on Windows)
 node tools/preview-server.mjs    # static design preview at http://127.0.0.1:4173/
@@ -99,5 +128,6 @@ node tools/preview-server.mjs    # static design preview at http://127.0.0.1:417
 
 ## Platforms
 
-Windows and macOS are the target platforms. Development so far has been on Windows only;
-nothing has been built or run on macOS.
+Windows and macOS are the target platforms. The desktop application has been built and run
+on macOS (Apple silicon) only. On Windows, the interface runs in the browser preview; the
+Rust side needs the C++ Build Tools there and has not been built.

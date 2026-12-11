@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDiffHandler, diffArguments, parseDiff, readDiff, unquotePath } from './preview-git.mjs';
+import { createDiffHandler, diffArguments, filterOverrides, parseDiff, readDiff, unquotePath } from './preview-git.mjs';
 
 let dir;
 beforeEach(async () => {
@@ -123,12 +123,57 @@ describe('readDiff', () => {
   });
 });
 
+describe('the other comparisons', () => {
+  it('shows uncommitted work and new files, without running a clean filter', async () => {
+    const local = await cloned();
+    const marker = join(dir, 'filter-ran');
+    run(local, 'config', 'filter.spy.clean', `node -e "require('fs').writeFileSync(process.argv[1], 'x')" ${JSON.stringify(marker)}`);
+    run(local, 'config', 'filter.spy.required', 'true');
+    await writeFile(join(local, '.git', 'info', 'attributes'), '*.txt filter=spy\n');
+    await writeFile(join(local, 'notes.txt'), 'one\ntwo\nthree\nfour\n');
+    await writeFile(join(local, 'brand-new.md'), '# New\r\nline\n');
+    const found = await readDiff(local, 7, { source: 'uncommitted' });
+    expect(found).toMatchObject({ source: 'uncommitted', state: 'ok', base: 'HEAD' });
+    expect(existsSync(marker)).toBe(false);
+    expect(found.files.map((f) => f.path).sort()).toEqual(['brand-new.md', 'notes.txt']);
+    const added = found.files.find((f) => f.path === 'brand-new.md');
+    expect(added).toMatchObject({ change: 'added', insertions: 2 });
+    expect(added.hunks[0].lines[0]).toEqual({ kind: 'added', text: '# New', oldLine: null, newLine: 1 });
+  });
+
+  it('shows the branch since it left the default branch, and one commit', async () => {
+    const local = await cloned();
+    run(local, 'checkout', '--quiet', '-b', 'work');
+    await writeFile(join(local, 'notes.txt'), 'one\ntwo\nthree\nfour\n');
+    run(local, 'commit', '--quiet', '-am', 'Add four');
+    await writeFile(join(local, 'notes.txt'), 'uncommitted\n');
+    const branch = await readDiff(local, 7, { source: 'branch' });
+    expect(branch).toMatchObject({ source: 'branch', state: 'ok', base: 'origin/main' });
+    expect(branch.files).toEqual([expect.objectContaining({ path: 'notes.txt', insertions: 1, deletions: 0 })]);
+
+    const head = run(local, 'rev-parse', 'HEAD').trim();
+    const commit = await readDiff(local, 7, { source: 'commit', commit: head.slice(0, 9) });
+    expect(commit).toMatchObject({ source: 'commit', state: 'ok', commit: expect.objectContaining({ subject: 'Add four' }) });
+    expect(commit.files[0].insertions).toBe(1);
+    expect((await readDiff(local, 7, { source: 'commit', commit: '1234567' })).state).toBe('no_commit');
+    expect((await readDiff(local, 7, { source: 'commit', commit: '--output=x' })).state).toBe('no_commit');
+  });
+});
+
 describe('diffArguments', () => {
-  it('compares the index with the upstream commit, with only Git’s own diff', () => {
-    const args = diffArguments('a'.repeat(40));
-    expect(args).toEqual(expect.arrayContaining(['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color']));
+  it('uses only Git’s own diff, with the revisions last', () => {
+    const args = diffArguments([], ['diff', '--cached'], ['a'.repeat(40)], { ignoreWhitespace: true });
+    expect(args).toEqual(expect.arrayContaining(['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-all-space']));
     expect(args.at(-2)).toBe('a'.repeat(40));
     expect(args.at(-1)).toBe('--');
+  });
+
+  it('switches off every filter driver the configuration names', () => {
+    const args = filterOverrides('filter.lfs.clean\0filter.lfs.smudge\0filter.my.tool.process\0');
+    expect(args).toContain('filter.lfs.clean=');
+    expect(args).toContain('filter.my.tool.required=false');
+    expect(args).toHaveLength(16);
+    expect(filterOverrides('filter.a=b.clean\0')).toBeNull();
   });
 });
 
@@ -174,6 +219,8 @@ describe('createDiffHandler', () => {
     expect(roots).toHaveLength(1);
     expect((await call(handler, '/?workspace=ws-1&repository=repo-2')).status).toBe(404);
     expect((await call(handler, '/?workspace=ws-1&repository=../x')).status).toBe(400);
+    expect((await call(handler, '/?workspace=ws-1&repository=repo-1&source=commit&commit=--x')).status).toBe(400);
+    expect((await call(handler, '/?workspace=ws-1&repository=repo-1&source=everything')).status).toBe(400);
     expect(roots).toHaveLength(1);
   });
 

@@ -18,12 +18,15 @@ import type {
   Certainty,
   Channel,
   ChecklistItem,
+  CommentAnchor,
   Communication,
   ContextCategory,
   ContextDocument,
   ContextDocumentContent,
   ContextProposal,
   ContextRecord,
+  DiffRequest,
+  GithubSettings,
   Id,
   IsoDate,
   Milestone,
@@ -37,6 +40,7 @@ import type {
   ProjectDetail,
   ProjectStatus,
   ProjectSummary,
+  PullRequestStatus,
   Repository,
   RepositoryDiff,
   RepositoryStatus,
@@ -44,6 +48,7 @@ import type {
   ScopeOverlap,
   SearchResult,
   Task,
+  TaskChanges,
   TaskDetail,
   TaskFilter,
   TaskStatus,
@@ -206,12 +211,14 @@ export interface ProdometerClient {
    */
   repositoryStatus(id: Id): Promise<RepositoryStatus>;
   /**
-   * The linked folder's branch and staged changes compared with its upstream branch as Git
-   * last fetched it. Read-only and never stored; nothing is fetched. Only Git's built-in diff
-   * runs (no external diff tools or text converters). A repository that cannot be compared
-   * is an answer (its `state` says why), not a refusal.
+   * The linked folder compared as `request.source` says (the upstream when left out): its
+   * branch and staged changes against the upstream as Git last fetched it, its uncommitted
+   * work, its branch since it left the default branch, or one commit. Read-only and never
+   * stored; nothing is fetched. Only Git's built-in diff runs (no external diff tools, text
+   * converters or filters). A repository that cannot be compared is an answer (its `state`
+   * says why), not a refusal.
    */
-  repositoryDiff(id: Id): Promise<RepositoryDiff>;
+  repositoryDiff(id: Id, request?: DiffRequest): Promise<RepositoryDiff>;
   addMilestone(projectId: Id, input: MilestoneInput): Promise<Milestone>;
   updateMilestone(id: Id, patch: Partial<MilestoneInput>): Promise<Milestone>;
   setMilestoneCompleted(id: Id, completed: boolean): Promise<Milestone>;
@@ -237,6 +244,26 @@ export interface ProdometerClient {
   linkCommit(taskId: Id, sha: string, title?: string): Promise<void>;
   linkPullRequest(taskId: Id, url: string, title?: string): Promise<void>;
   removeLink(id: Id): Promise<void>;
+
+  // Reviewing a task's changes
+  /**
+   * The diff of each commit linked to the task, found in the project's linked repositories,
+   * with the files the person has looked at, the files the agent asked them to look at
+   * closely, and changed files outside the scope the agent declared. Read-only, read now.
+   */
+  taskChanges(taskId: Id, options?: { ignoreWhitespace?: boolean }): Promise<TaskChanges>;
+  /** A comment on lines of a file in one of the task's linked commits. The agent reads it with the task. */
+  addLineComment(taskId: Id, anchor: CommentAnchor, body: string): Promise<void>;
+  /** Marks a file of one of the task's commits as looked at, or not. */
+  setFileViewed(taskId: Id, commitSha: string, path: string, viewed: boolean): Promise<void>;
+  /**
+   * The state, review and checks of a pull request linked to a task, read now from GitHub
+   * with the GitHub CLI. Only once turned on in Settings; until then the answer says it is off.
+   */
+  pullRequestStatus(linkId: Id): Promise<PullRequestStatus>;
+  githubSettings(): Promise<GithubSettings>;
+  /** Turns reading pull requests from GitHub on or off. Off by default. */
+  setGithubEnabled(enabled: boolean): Promise<GithubSettings>;
 
   // Activity and Inbox
   listActivity(filter?: ActivityFilter, cursor?: string | null, limit?: number): Promise<Page<ActivityEvent>>;

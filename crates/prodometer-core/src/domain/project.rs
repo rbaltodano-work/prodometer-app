@@ -6,7 +6,8 @@
 use super::actor::Actor;
 use super::error::RuleViolation;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProjectStatus {
     Planning,
     Active,
@@ -56,7 +57,8 @@ impl ProjectStatus {
 
 /// The colour of a project's folder icon. Stored by name; the interface draws each name
 /// with its own token (`--project-color-<name>` in `styles/tokens.css`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProjectColor {
     #[default]
     Blue,

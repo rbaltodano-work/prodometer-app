@@ -145,19 +145,47 @@ export interface RepositoryDiffFile {
   truncated: boolean;
 }
 
-export type RepositoryDiffState = 'ok' | 'no_upstream' | 'too_large' | 'git_missing' | 'no_folder' | 'unavailable' | 'error';
+export type RepositoryDiffState =
+  | 'ok'
+  | 'no_upstream'
+  | 'no_base'
+  | 'no_commits'
+  | 'no_commit'
+  | 'too_large'
+  | 'git_missing'
+  | 'no_folder'
+  | 'unavailable'
+  | 'error';
 
 /**
- * The branch and its staged changes compared with the upstream branch as Git last fetched
- * it (`git diff --cached <upstream>`). Read-only, never stored, and never fetched: `fetchedAt`
- * says how old the upstream copy is.
+ * What a diff compares:
+ *   upstream     the branch and its staged changes against the upstream as Git last fetched it
+ *   uncommitted  everything not committed yet (working tree and new files) against the last commit
+ *   branch       the branch's own commits, against where it left the default branch
+ *   commit       one commit against its first parent
+ */
+export const DIFF_SOURCES = ['upstream', 'uncommitted', 'branch', 'commit'] as const;
+export type DiffSource = (typeof DIFF_SOURCES)[number];
+
+export interface DiffRequest {
+  source: DiffSource;
+  /** The commit, for `source: 'commit'`: a full or abbreviated hash. */
+  commit?: string;
+  /** Leave out changes that only add, remove or change spaces and tabs. */
+  ignoreWhitespace?: boolean;
+}
+
+/**
+ * A linked repository compared as `source` says. Read-only, never stored, and never fetched:
+ * for the upstream, `fetchedAt` says how old Git's copy of it is.
  */
 export interface RepositoryDiff {
   repositoryId: Id;
+  source: DiffSource;
   state: RepositoryDiffState;
   message: string | null;
   checkedAt: Timestamp;
-  /** The upstream branch compared with, such as origin/main. */
+  /** What is compared with: the upstream branch (origin/main), HEAD, the default branch, or the parent commit. */
   base: string | null;
   baseHash: string | null;
   /** When Git last fetched; null when it never has since cloning. */
@@ -165,9 +193,11 @@ export interface RepositoryDiff {
   files: RepositoryDiffFile[];
   /** Files beyond the limit, counted but not listed. */
   omittedFiles: number;
-  /** Changed files not staged, and new files Git does not track: not part of the diff. */
+  /** Changed files not staged, and new files Git does not track: left out of the upstream comparison. */
   unstaged: number;
   untracked: number;
+  /** The commit shown, for `source: 'commit'`. */
+  commit: RepositoryCommit | null;
 }
 
 export interface Milestone {
@@ -262,6 +292,86 @@ export interface TaskComment {
   authorLabel: string;
   body: string;
   createdAt: Timestamp;
+  /** The lines the comment is about, when it was left on the task's changes. */
+  anchor: CommentAnchor | null;
+}
+
+/** Lines of one file in one of a task's commits. `old` counts lines before the commit, `new` after it. */
+export interface CommentAnchor {
+  repositoryId: Id | null;
+  commitSha: string;
+  path: string;
+  side: 'old' | 'new';
+  lineStart: number;
+  lineEnd: number;
+}
+
+/** A file or folder the agent asked the reviewer to look at closely, and why. */
+export interface ReviewFocus {
+  path: string;
+  note: string;
+}
+
+/** One changed file in one of a task's commits, with what the review knows about it. */
+export interface ReviewFile extends RepositoryDiffFile {
+  /** The person marked this file, in this commit, as looked at. */
+  viewed: boolean;
+  /** Why the agent asked for this file to be looked at closely, when it did. */
+  focusNote: string | null;
+  /** The agent declared a scope and this file is not in it. */
+  outsideScope: boolean;
+}
+
+export type CommitChangesState = 'ok' | 'not_found' | 'no_folder' | 'no_commit' | 'too_large' | 'git_missing' | 'unavailable' | 'error';
+
+/** One commit linked to a task, compared with its parent. */
+export interface CommitChanges {
+  /** The hash as it was linked (it may be abbreviated). */
+  sha: string;
+  repositoryId: Id | null;
+  repositoryName: string | null;
+  state: CommitChangesState;
+  message: string | null;
+  commit: RepositoryCommit | null;
+  files: ReviewFile[];
+  omittedFiles: number;
+}
+
+/** What a task changed: the diff of each linked commit, read now from the linked repositories. */
+export interface TaskChanges {
+  taskId: Id;
+  checkedAt: Timestamp;
+  /** In the order they were linked. */
+  commits: CommitChanges[];
+  /** What the agent asked the reviewer to look at closely when it submitted the task. */
+  focus: ReviewFocus[];
+  /** Paths the task's agent sessions declared they would change; empty when none did. */
+  declaredScope: string[];
+  /** Changed files no declared scope contains. Empty when no scope was declared. */
+  outsideScope: string[];
+}
+
+/** A pull request's state, review and checks, read now with the GitHub CLI. Never stored. */
+export interface PullRequestStatus {
+  url: string;
+  state: 'ok' | 'off' | 'not_github' | 'gh_missing' | 'signed_out' | 'unavailable' | 'error';
+  message: string | null;
+  checkedAt: Timestamp;
+  number: number | null;
+  title: string | null;
+  prState: 'open' | 'closed' | 'merged' | null;
+  isDraft: boolean;
+  reviewDecision: 'approved' | 'changes_requested' | 'review_required' | null;
+  checks: { passed: number; failed: number; pending: number; skipped: number };
+  /** Names of the checks that failed, at most ten. */
+  failingChecks: string[];
+}
+
+export interface GithubSettings {
+  /** Pull requests linked to tasks may be read with the GitHub CLI. Off until the person turns it on. */
+  enabled: boolean;
+  /** The installed GitHub CLI's version, or null when there is none. */
+  cliVersion: string | null;
 }
 
 export interface TaskLink {
@@ -686,13 +796,18 @@ export interface SearchResult {
 export interface Capabilities {
   backend: 'browser-preview' | 'desktop';
   localGit: boolean;
+  /** Whether pull requests can be read from GitHub (with the GitHub CLI, once turned on in Settings). */
   github: boolean;
   mcp: boolean;
   repositoryFiles: boolean;
-  /** Whether `repositoryDiff` can compare a linked folder with its upstream branch. */
+  /** Whether `repositoryDiff` and `taskChanges` can read a linked folder with Git. */
   repositoryDiff: boolean;
   /** Whether `pickFolder` can show the computer's own folder window. */
   folderPicker: boolean;
   /** Where this backend keeps its data, as a path the person can find, or null if it is not a folder (browser local storage). */
   dataLocation: string | null;
+  /** The MCP endpoint agents connect to, such as http://127.0.0.1:7319/mcp, while it listens. */
+  mcpEndpoint?: string | null;
+  /** Why the MCP endpoint is not listening, when it tried and failed. */
+  mcpProblem?: string | null;
 }

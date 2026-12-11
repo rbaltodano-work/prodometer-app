@@ -346,9 +346,8 @@ impl WorkspaceService {
         let recent_activity =
             self.list_activity(actor, &ActivityFilter::default(), None, OVERVIEW_ACTIVITY)?.items;
         let year = today.map_or(1970, Date::year);
-        let value = self
-            .get_value_summary(actor, None, &format!("{year:04}-01-01"), &format!("{year:04}-12-31"))?
-            .summary;
+        let value =
+            self.get_value_summary(actor, None, &format!("{year:04}-01-01"), &format!("{year:04}-12-31"))?;
 
         Ok(Overview {
             priorities: priorities.into_iter().take(OVERVIEW_PRIORITIES).map(|(item, _, _)| item).collect(),

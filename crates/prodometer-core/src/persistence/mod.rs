@@ -33,6 +33,16 @@ pub const WORKSPACE_MIGRATIONS: &[Migration] = &[
         name: "0002_project_color.sql",
         sql: include_str!("../../migrations/workspace/0002_project_color.sql"),
     },
+    Migration {
+        number: 3,
+        name: "0003_document_modified.sql",
+        sql: include_str!("../../migrations/workspace/0003_document_modified.sql"),
+    },
+    Migration {
+        number: 4,
+        name: "0004_review.sql",
+        sql: include_str!("../../migrations/workspace/0004_review.sql"),
+    },
 ];
 
 /// The schema of the registry, which lists the workspaces on this machine.

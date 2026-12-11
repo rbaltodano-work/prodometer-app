@@ -6,7 +6,8 @@
 use super::actor::Actor;
 use super::error::RuleViolation;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
     Backlog,
     Todo,
@@ -49,7 +50,8 @@ impl TaskStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Priority {
     Low,
     Medium,
@@ -154,6 +156,16 @@ pub fn check_status_change(actor: &Actor, task: &TaskFacts, to: TaskStatus) -> R
 /// Why a claim would be refused, most specific reason first. Mirrors the conditions of
 /// `persistence/sql/task_claim.sql`; that statement is what actually decides a race, and
 /// this function exists to explain a refusal.
+/// Could a session claim this task now? Unassigned, not blocked, not in review or done,
+/// and every task it depends on done. Used to list available work; claiming checks the same
+/// conditions in [`check_claim`] and again in its conditional UPDATE.
+pub fn is_claimable(task: &TaskFacts) -> bool {
+    task.assignee.is_none()
+        && !task.is_blocked
+        && matches!(task.status, TaskStatus::Backlog | TaskStatus::Todo | TaskStatus::InProgress)
+        && task.unmet_dependencies == 0
+}
+
 pub fn check_claim(actor: &Actor, task: &TaskFacts) -> Result<(), RuleViolation> {
     actor.require_project_write(&task.project_id)?;
     actor.require_session()?;
@@ -276,6 +288,29 @@ pub fn check_review_decision(actor: &Actor, task: &TaskFacts) -> Result<(), Rule
         return Err(RuleViolation::invalid_state(format!("task is {}, not In Review", task.status.label())));
     }
     Ok(())
+}
+
+/// May `actor` mark files of the task's changes as looked at? It is the reviewer's own
+/// record, so only the human keeps it.
+pub fn check_mark_viewed(actor: &Actor, task: &TaskFacts) -> Result<(), RuleViolation> {
+    actor.require_project_write(&task.project_id)?;
+    actor.require_human("marking files as looked at")
+}
+
+/// Sending work back needs something to act on: a note, or comments left on the changed
+/// lines since the task was submitted.
+pub fn check_change_request(
+    note_given: bool,
+    line_comments_since_submission: u32,
+) -> Result<(), RuleViolation> {
+    if note_given || line_comments_since_submission > 0 {
+        Ok(())
+    } else {
+        Err(RuleViolation::invalid_input(
+            "note",
+            "Say what needs to change, here or on the lines that need it.",
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -452,5 +487,21 @@ mod tests {
         assert!(check_review_decision(&Actor::Human, &held_by("s1", TaskStatus::InProgress)).is_err());
         assert_eq!(ReviewDecision::Approve.resulting_status(), TaskStatus::Done);
         assert_eq!(ReviewDecision::RequestChanges.resulting_status(), TaskStatus::InProgress);
+    }
+
+    #[test]
+    fn only_the_human_marks_files_looked_at_and_changes_need_a_reason() {
+        let facts = TaskFacts {
+            project_id: "p".into(),
+            status: TaskStatus::InReview,
+            assignee: None,
+            is_blocked: false,
+            unmet_dependencies: 0,
+        };
+        assert!(check_mark_viewed(&Actor::Human, &facts).is_ok());
+        assert!(check_mark_viewed(&standard_agent("s1"), &facts).is_err());
+        assert!(check_change_request(true, 0).is_ok());
+        assert!(check_change_request(false, 2).is_ok());
+        assert!(check_change_request(false, 0).is_err());
     }
 }

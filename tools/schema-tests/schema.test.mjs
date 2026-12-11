@@ -219,6 +219,57 @@ test('task links are validated and de-duplicated', () => {
   link({ kind: 'pull_request', url: 'https://example.invalid/pull/1' });
 });
 
+// --- Reviewing a task's changes ----------------------------------------------
+
+test('a line comment points at real lines of a commit', () => {
+  const db = workspaceDb();
+  const p = project(db);
+  const t = task(db, p.id);
+  const comment = () => {
+    const c = id('comment');
+    insert(db, 'task_comment', { id: c, task_id: t.id, author_kind: 'human', body: 'Round it', created_at: NOW });
+    return c;
+  };
+  const anchor = (over) =>
+    insert(db, 'task_comment_anchor', { comment_id: comment(), commit_sha: '0123abc', path: 'src/a.rs', side: 'new', line_start: 2, line_end: 3, ...over });
+  anchor({});
+  rejects(() => anchor({ commit_sha: 'HEAD' }), /CHECK/);
+  rejects(() => anchor({ side: 'both' }), /CHECK/);
+  rejects(() => anchor({ line_start: 0 }), /CHECK/);
+  rejects(() => anchor({ line_start: 4, line_end: 3 }), /CHECK/);
+  rejects(() => anchor({ path: '/etc/passwd' }), /CHECK/);
+  rejects(() => anchor({ path: '' }), /CHECK/);
+  // The anchor goes with its comment.
+  const kept = db.prepare('SELECT count(*) AS n FROM task_comment_anchor').get().n;
+  db.prepare('DELETE FROM task_comment WHERE task_id = ?').run(t.id);
+  assert.equal(kept, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM task_comment_anchor').get().n, 0);
+});
+
+test('a file is marked looked at once per commit', () => {
+  const db = workspaceDb();
+  const p = project(db);
+  const t = task(db, p.id);
+  const viewed = (over) => insert(db, 'task_file_viewed', { task_id: t.id, commit_sha: '0123abc', path: 'src/a.rs', viewed_at: NOW, ...over });
+  viewed({});
+  rejects(() => viewed({}), /UNIQUE|PRIMARY KEY/);
+  viewed({ commit_sha: '0123abd' });
+  rejects(() => viewed({ commit_sha: 'zzzzzzz' }), /CHECK/);
+  rejects(() => viewed({ path: '/abs', commit_sha: '0123abe' }), /CHECK/);
+});
+
+test('files to look at closely stay inside the repository', () => {
+  const db = workspaceDb();
+  const p = project(db);
+  const t = task(db, p.id);
+  const focus = (over) => insert(db, 'task_review_focus', { id: id('focus'), task_id: t.id, path: 'src/a.rs', sort_order: 0, created_at: NOW, ...over });
+  focus({ note: 'The formula' });
+  for (const path of ['', '/abs', '..', '../up', 'src/../../up', 'src/..']) {
+    rejects(() => focus({ path }), /CHECK/, path);
+  }
+  rejects(() => focus({ note: 'x'.repeat(1001) }), /CHECK/);
+});
+
 // --- Claiming --------------------------------------------------------------
 
 function claimFixture(db) {

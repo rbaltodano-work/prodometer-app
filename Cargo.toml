@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/prodometer-core"]
+members = ["crates/prodometer-core", "crates/prodometer-app", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

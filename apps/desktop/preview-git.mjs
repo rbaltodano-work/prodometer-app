@@ -6,8 +6,9 @@
 // for the desktop app's Git integration (docs/architecture.md, Integrations), and follows
 // the same rules:
 //
-//   * read-only subcommands only (rev-parse, status, log, config, symbolic-ref), never
-//     anything that stages, commits, fetches, pushes or merges;
+//   * read-only subcommands only (rev-parse, status, log, config, symbolic-ref, diff, show,
+//     merge-base, ls-files, hash-object without -w), never anything that stages, commits,
+//     fetches, pushes or merges;
 //   * run with an argument array, never a shell string;
 //   * optional locks off (GIT_OPTIONAL_LOCKS=0), so reading never contends with the
 //     person's own Git commands, and core.fsmonitor off, so a repository's own config
@@ -15,16 +16,16 @@
 //   * Git's own safe.directory check is left as it is: a folder owned by someone else is
 //     reported, not read.
 //
-// Reading a folder this way is the same as running `git status` and `git log` in it
-// yourself: a repository's local config can still name filters Git runs while comparing
-// files. Link only folders you would run Git in.
+// Whatever reads the working tree switches off every filter driver the repository's config
+// names, so no clean filter runs (see workingTreeOverrides). Diff drivers and text
+// converters are switched off for every diff.
 //
 // Like the store (preview-store.mjs), it answers only requests addressed to this computer,
 // from the page it serves, carrying the same custom header (x-prodometer-store: 1).
 
 import { execFile } from 'node:child_process';
-import { stat } from 'node:fs/promises';
-import { isAbsolute, normalize, resolve as resolvePath } from 'node:path';
+import { lstat, open, readlink, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, normalize, resolve as resolvePath, sep } from 'node:path';
 import { repositoryRoot } from './preview-documents.mjs';
 import { defaultDataDir, refusal } from './preview-store.mjs';
 
@@ -44,7 +45,8 @@ function git(cwd, args, maxBuffer = MAX_OUTPUT) {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
-      ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=off', '-c', 'color.ui=false', ...args],
+      // log.showSignature off: checking a commit's signature would start gpg.
+      ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=off', '-c', 'color.ui=false', '-c', 'log.showSignature=false', ...args],
       {
         cwd,
         timeout: TIMEOUT_MILLIS,
@@ -193,8 +195,10 @@ export async function readRepository(path, now = Date.now()) {
   }
 
   try {
+    const global = await workingTreeOverrides(folder);
+    if (!global) return { state: 'error', checkedAt, message: FILTER_PROBLEM };
     const [statusOutput, logOutput, remoteUrl, originHead] = await Promise.all([
-      git(folder, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal']),
+      git(folder, [...global, 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal']),
       // An empty repository has no commits, and `log` fails for that.
       // Topological order keeps each branch's commits together, which the graph needs. A
       // merge's numbers are against its first parent: what the merge brought in.
@@ -221,33 +225,75 @@ export async function readRepository(path, now = Date.now()) {
   }
 }
 
-// ---- The diff against the upstream branch ---------------------------------
+// ---- Diffs ------------------------------------------------------------------
 //
-// What the branch would bring to its upstream (as Git last fetched it) together with what is
-// staged: `git diff --cached <upstream>`, the index against the upstream commit. Safeguards:
+// Four comparisons, as the desktop app's core makes them (crates/prodometer-core/src/
+// integrations/git.rs):
+//   upstream     the branch and its staged changes against its upstream as Git last fetched
+//                it: `git diff --cached <upstream>`, the index against the upstream commit;
+//   uncommitted  the working tree against HEAD, plus new files Git does not track, read here;
+//   branch       HEAD against where it left the default branch (origin/HEAD, main, master);
+//   commit       one commit against its first parent.
+// Safeguards:
 //   * only a linked repository: the folder is looked up from the workspace's saved data
 //     (preview-documents.mjs `repositoryRoot`), never taken from the request;
 //   * nothing runs but Git itself: --no-ext-diff ignores diff.external and any diff driver's
-//     `command`, --no-textconv ignores text converters, and comparing the index (not the
-//     working tree) means no clean filter runs;
-//   * no network: nothing is fetched; the answer says when the last fetch was;
+//     `command`, --no-textconv ignores text converters; comparing the index or commits means
+//     no clean filter runs, and the one comparison that reads the working tree switches off
+//     every filter driver the repository's config names (filterOverrides);
+//   * a commit is given as hexadecimal only, so it can never read as an option;
+//   * no network: nothing is fetched; the upstream answer says when the last fetch was;
 //   * bounded: the patch Git may write is capped at MAX_DIFF_BYTES, and at most
 //     MAX_DIFF_FILES files and MAX_DIFF_LINES lines (MAX_FILE_LINES a file) are returned.
 //     Binary files are named, never shown.
-// Nothing of the diff is stored; it is read again each time it is asked for.
+// Nothing of a diff is stored; it is read again each time it is asked for.
 
 export const MAX_DIFF_BYTES = 4 * 1024 * 1024;
 export const MAX_DIFF_FILES = 300;
 export const MAX_DIFF_LINES = 20_000;
 export const MAX_FILE_LINES = 2_000;
+const MAX_UNTRACKED_BYTES = 1024 * 1024;
+const GIT_MISSING = 'Git is not installed on this computer, or is not on the PATH.';
 
-/** The Git arguments for the diff. Exported so the tests can check the safeguards are there. */
-export function diffArguments(baseHash) {
+export const DIFF_SOURCES = ['upstream', 'uncommitted', 'branch', 'commit'];
+const isHash = (text, min = 7) => typeof text === 'string' && new RegExp(`^[0-9a-f]{${min},64}$`).test(text);
+
+/**
+ * The Git arguments for a diff: `global` options first (such as -c settings), then the
+ * subcommand, the built-in-diff-only flags and the revisions. Exported so the tests can
+ * check the safeguards are there.
+ */
+export function diffArguments(global, command, revisions, { ignoreWhitespace = false } = {}) {
   return [
+    ...global,
     '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.relative=false',
-    'diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=3',
-    '--src-prefix=a/', '--dst-prefix=b/', baseHash, '--',
+    ...command,
+    '--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/',
+    ...(ignoreWhitespace ? ['--ignore-all-space'] : []),
+    ...revisions,
+    '--',
   ];
+}
+
+/**
+ * -c settings that switch off every filter driver named in `configNames` (the output of
+ * `git config -z --name-only --get-regexp ^filter\.`), or null when a driver's name cannot
+ * be written as a -c setting.
+ */
+export function filterOverrides(configNames) {
+  const drivers = new Set();
+  for (const name of configNames.split(/[\0\n]/).map((n) => n.trim()).filter(Boolean)) {
+    if (!name.startsWith('filter.')) continue;
+    const rest = name.slice('filter.'.length);
+    const dot = rest.lastIndexOf('.');
+    if (dot > 0) drivers.add(rest.slice(0, dot));
+  }
+  const args = [];
+  for (const driver of [...drivers].sort()) {
+    if (driver.includes('=')) return null;
+    for (const setting of ['clean=', 'smudge=', 'process=', 'required=false']) args.push('-c', `filter.${driver}.${setting}`);
+  }
+  return args;
 }
 
 /** Undoes Git's quoting of an unusual path ("a\tb" with C-style escapes); others pass through. */
@@ -360,28 +406,62 @@ export function parseDiff(output, { maxFiles = MAX_DIFF_FILES, maxLines = MAX_DI
   return { files: files.map(({ shown: _shown, ...f }) => f), omittedFiles };
 }
 
+const emptyDiff = (checkedAt, source) => ({ source, checkedAt, message: null, base: null, baseHash: null, fetchedAt: null, files: [], omittedFiles: 0, unstaged: 0, untracked: 0, commit: null });
+
+/** The full hash a name points to, or null. `name` is fixed or checked hexadecimal. */
+async function commitOf(root, name) {
+  const out = await gitOrNull(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`]);
+  const hash = out ? out.trim() : '';
+  return isHash(hash, 40) ? hash : null;
+}
+
 /**
- * The linked repository at `root` compared with its upstream as last fetched. Never throws
- * for a problem with the repository; `state` says what was found:
- *   ok           read; `files` holds the differences (empty when there are none)
- *   no_upstream  the branch tracks no remote branch, so there is nothing to compare with
- *   too_large    the diff is larger than MAX_DIFF_BYTES; nothing is shown
- *   git_missing  no `git` program on this computer
- *   error        Git failed for another reason
+ * The -c settings that switch off the repository's filter drivers, read from its config, or
+ * null when they cannot all be switched off. Whatever reads the working tree uses them:
+ * `git status` hashes a file it is unsure of again, which would run its clean filter.
  */
-export async function readDiff(root, now = Date.now()) {
-  const checkedAt = now;
-  const empty = { checkedAt, message: null, base: null, baseHash: null, fetchedAt: null, files: [], omittedFiles: 0, unstaged: 0, untracked: 0 };
+async function workingTreeOverrides(root) {
+  let names = '';
+  try {
+    names = await git(root, ['config', '-z', '--name-only', '--get-regexp', '^filter\\.']);
+  } catch (error) {
+    if (error.code === 'ENOENT') throw error;
+    names = ''; // Git exits with 1 when nothing matches.
+  }
+  return filterOverrides(names);
+}
+
+const FILTER_PROBLEM = "This repository's configuration names a filter Prodometer cannot switch off, so it does not read the working tree. Use Git in a terminal.";
+
+async function changeCounts(root, global) {
+  const out = global ? await gitOrNull(root, [...global, 'status', '--porcelain=v2', '-z', '--untracked-files=normal']) : null;
+  return out ? parseStatus(out) : { unstaged: 0, untracked: 0 };
+}
+
+/** Runs the diff and fills `found` with its files, or says why it could not. */
+async function fromPatch(found, root, args, terminalHint) {
+  try {
+    return { ...found, state: 'ok', ...parseDiff(await git(root, args, MAX_DIFF_BYTES)) };
+  } catch (error) {
+    if (error.code === 'ENOENT') return { ...found, state: 'git_missing', message: GIT_MISSING };
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || /maxBuffer/i.test(error.message)) {
+      return { ...found, state: 'too_large', message: `The changes are larger than ${MAX_DIFF_BYTES / (1024 * 1024)} MB of text, so they are not shown here. Use ${terminalHint} in a terminal.` };
+    }
+    return { ...found, state: 'error', message: error.message };
+  }
+}
+
+async function upstreamDiff(root, checkedAt, options) {
+  const empty = emptyDiff(checkedAt, 'upstream');
   let base;
-  let baseHash;
   try {
     base = (await git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])).trim();
-    baseHash = (await git(root, ['rev-parse', '--verify', '--quiet', '@{upstream}^{commit}'])).trim();
   } catch (error) {
-    if (error.code === 'ENOENT') return { ...empty, state: 'git_missing', message: 'Git is not installed on this computer, or is not on the PATH.' };
+    if (error.code === 'ENOENT') return { ...empty, state: 'git_missing', message: GIT_MISSING };
     return { ...empty, state: 'no_upstream', message: 'This branch does not track a branch on the remote, so there is nothing to compare it with. Push it once, or set its upstream with git branch -u.' };
   }
-  if (!/^[0-9a-f]{40,64}$/.test(baseHash)) return { ...empty, state: 'error', base, message: 'Git did not give a commit for the upstream branch.' };
+  const baseHash = await commitOf(root, '@{upstream}');
+  if (!baseHash) return { ...empty, state: 'error', base, message: 'Git did not give a commit for the upstream branch.' };
 
   // The last fetch, from FETCH_HEAD's time. A clone that was never fetched again has none.
   let fetchedAt = null;
@@ -393,27 +473,168 @@ export async function readDiff(root, now = Date.now()) {
       fetchedAt = null;
     }
   }
-
-  const statusOutput = await gitOrNull(root, ['status', '--porcelain=v2', '-z', '--untracked-files=normal']);
-  const status = statusOutput ? parseStatus(statusOutput) : { unstaged: 0, untracked: 0 };
+  const status = await changeCounts(root, await workingTreeOverrides(root).catch(() => null));
   const found = { ...empty, base, baseHash, fetchedAt, unstaged: status.unstaged, untracked: status.untracked };
+  return fromPatch(found, root, diffArguments([], ['diff', '--cached'], [baseHash], options), `git diff --cached ${base}`);
+}
 
-  let patch;
+async function uncommittedDiff(root, checkedAt, options) {
+  const empty = emptyDiff(checkedAt, 'uncommitted');
+  let global;
   try {
-    patch = await git(root, diffArguments(baseHash), MAX_DIFF_BYTES);
-  } catch (error) {
-    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || /maxBuffer/i.test(error.message)) {
-      return { ...found, state: 'too_large', message: `The changes are larger than ${MAX_DIFF_BYTES / (1024 * 1024)} MB of text, so they are not shown here. Use git diff --cached ${base} in a terminal.` };
-    }
-    return { ...found, state: 'error', message: error.message };
+    global = await workingTreeOverrides(root);
+  } catch {
+    return { ...empty, state: 'git_missing', message: GIT_MISSING };
   }
-  return { ...found, state: 'ok', ...parseDiff(patch) };
+  if (!global) return { ...empty, state: 'error', message: FILTER_PROBLEM };
+  // Before the first commit there is nothing to compare with but the empty tree.
+  let base = 'HEAD';
+  let baseHash = await commitOf(root, 'HEAD');
+  if (!baseHash) {
+    const tree = await gitOrNull(root, ['hash-object', '-t', 'tree', '--stdin']);
+    if (!tree) return { ...empty, state: 'error', message: 'Git did not give the last commit to compare with.' };
+    base = 'an empty repository';
+    baseHash = tree.trim();
+  }
+  const status = await changeCounts(root, global);
+  const found = await fromPatch({ ...empty, base, baseHash, unstaged: status.unstaged, untracked: status.untracked }, root, diffArguments(global, ['diff'], [baseHash], options), 'git diff HEAD');
+  if (found.state !== 'ok') return found;
+
+  // New files Git does not track are not part of any diff; they are read here, as text.
+  const list = await gitOrNull(root, ['ls-files', '--others', '--exclude-standard', '-z']);
+  let kept = found.files.reduce((n, f) => n + f.hunks.reduce((m, h) => m + h.lines.length, 0), 0);
+  for (const path of (list ?? '').split('\0').filter((p) => p !== '' && !p.endsWith('/'))) {
+    if (found.files.length >= MAX_DIFF_FILES) {
+      found.omittedFiles += 1;
+      continue;
+    }
+    const file = await untrackedFile(root, path, kept);
+    if (file) {
+      kept += file.hunks.reduce((m, h) => m + h.lines.length, 0);
+      found.files.push(file);
+    }
+  }
+  return found;
+}
+
+/** A new file as a diff that adds every line; null when it is not a file inside `root`. */
+async function untrackedFile(root, relative, kept) {
+  if (isAbsolute(relative) || relative.split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
+  const full = resolvePath(root, ...relative.split('/'));
+  let info;
+  try {
+    info = await lstat(full);
+  } catch {
+    return null;
+  }
+  const file = { path: relative, oldPath: null, change: 'added', binary: false, insertions: 0, deletions: 0, hunks: [], truncated: false };
+  let bytes;
+  if (info.isSymbolicLink()) {
+    // Git keeps a link as the path it points to; so is it shown. The link is not followed.
+    bytes = Buffer.from(await readlink(full), 'utf8');
+  } else if (info.isFile()) {
+    const real = await realpath(full).catch(() => null);
+    const realRoot = await realpath(root).catch(() => root);
+    if (!real || !(real === realRoot || real.startsWith(realRoot + sep))) return null;
+    const handle = await open(real, 'r');
+    try {
+      const buffer = Buffer.alloc(Math.min(info.size, MAX_UNTRACKED_BYTES));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      bytes = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+    file.truncated = info.size > MAX_UNTRACKED_BYTES;
+  } else {
+    return null;
+  }
+  if (bytes.subarray(0, 8000).includes(0)) return { ...file, binary: true, truncated: false };
+  const text = bytes.toString('utf8');
+  const lines = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+  const hunk = { header: `@@ -0,0 +1,${lines.length} @@`, lines: [] };
+  lines.forEach((line, i) => {
+    file.insertions += 1;
+    if (hunk.lines.length >= MAX_FILE_LINES || kept + hunk.lines.length >= MAX_DIFF_LINES) {
+      file.truncated = true;
+      return;
+    }
+    hunk.lines.push({ kind: 'added', text: line.replace(/\r$/, ''), oldLine: null, newLine: i + 1 });
+  });
+  if (lines.length > 0) file.hunks.push(hunk);
+  return file;
+}
+
+/** The branch the work started from: where origin/HEAD points, else the usual names. */
+async function defaultBranch(root) {
+  const names = [];
+  const head = await gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+  if (head && head.trim()) names.push(head.trim());
+  names.push('origin/main', 'origin/master', 'main', 'master');
+  for (const name of names) {
+    if (name.startsWith('-')) continue;
+    const hash = await commitOf(root, name);
+    if (hash) return { name, hash };
+  }
+  return null;
+}
+
+async function branchDiff(root, checkedAt, options) {
+  const empty = emptyDiff(checkedAt, 'branch');
+  const head = await commitOf(root, 'HEAD');
+  if (!head) {
+    return (await gitVersion()) === null
+      ? { ...empty, state: 'git_missing', message: GIT_MISSING }
+      : { ...empty, state: 'no_commits', message: 'This repository has no commits yet.' };
+  }
+  const start = await defaultBranch(root);
+  if (!start) return { ...empty, state: 'no_base', message: 'Git knows no default branch here (no origin/HEAD, main or master), so there is nothing to compare the branch with.' };
+  const fork = ((await gitOrNull(root, ['merge-base', head, start.hash])) ?? '').trim();
+  if (!isHash(fork, 40)) return { ...empty, state: 'no_base', message: `This branch shares no history with ${start.name}, so there is nothing to compare.` };
+  return fromPatch({ ...empty, base: start.name, baseHash: fork }, root, diffArguments([], ['diff'], [fork, head], options), `git diff ${fork} HEAD`);
+}
+
+async function commitDiff(root, checkedAt, sha, options) {
+  const empty = emptyDiff(checkedAt, 'commit');
+  const full = isHash(sha) ? await commitOf(root, sha) : null;
+  if (!full) {
+    return (await gitVersion()) === null
+      ? { ...empty, state: 'git_missing', message: GIT_MISSING }
+      : { ...empty, state: 'no_commit', message: `This repository has no commit ${sha}. It may not have been fetched yet.` };
+  }
+  const log = await gitOrNull(root, ['log', '-1', '--numstat', '--diff-merges=first-parent', '--no-renames', LOG_FORMAT, full, '--']);
+  const commit = log ? (parseLog(log)[0] ?? null) : null;
+  const parent = commit?.parents[0] ?? null;
+  const found = { ...empty, base: parent ? parent.slice(0, 7) : 'nothing (the first commit)', baseHash: parent, commit };
+  // A merge is shown against its first parent: what the merge brought in.
+  return fromPatch(found, root, diffArguments([], ['show', '--format=', '--diff-merges=first-parent'], [full], options), `git show ${full.slice(0, 12)}`);
+}
+
+/**
+ * The linked repository at `root` compared as `request.source` says (the upstream when left
+ * out). Never throws for a problem with the repository; `state` says what was found:
+ *   ok           read; `files` holds the differences (empty when there are none)
+ *   no_upstream  the branch tracks no remote branch, so there is nothing to compare with
+ *   no_base      no default branch, or no shared history with it
+ *   no_commits   the repository has no commits yet
+ *   no_commit    the repository does not have that commit
+ *   too_large    the diff is larger than MAX_DIFF_BYTES; nothing is shown
+ *   git_missing  no `git` program on this computer
+ *   error        Git failed for another reason
+ */
+export async function readDiff(root, now = Date.now(), request = {}) {
+  const source = request.source ?? 'upstream';
+  const options = { ignoreWhitespace: request.ignoreWhitespace === true };
+  if (source === 'uncommitted') return uncommittedDiff(root, now, options);
+  if (source === 'branch') return branchDiff(root, now, options);
+  if (source === 'commit') return commitDiff(root, now, String(request.commit ?? '').toLowerCase(), options);
+  return upstreamDiff(root, now, options);
 }
 
 /**
  * The diff handler, mounted at DIFF_PATH.
  *   GET  (no query)                       { available: true }
- *   GET  ?workspace=<id>&repository=<id>  what readDiff found for that linked repository
+ *   GET  ?workspace=<id>&repository=<id>  what readDiff found for that linked repository;
+ *        &source=<upstream|uncommitted|branch|commit>&commit=<hash>&ignoreWhitespace=1
  */
 export function createDiffHandler(dataDir, read = readDiff) {
   return async (req, res) => {
@@ -423,8 +644,13 @@ export function createDiffHandler(dataDir, read = readDiff) {
     const url = new URL(req.url || '/', 'http://localhost');
     if (url.search === '') return send(res, 200, { available: true });
     try {
+      const source = url.searchParams.get('source') ?? 'upstream';
+      const commit = (url.searchParams.get('commit') ?? '').toLowerCase();
+      if (!DIFF_SOURCES.includes(source) || (source === 'commit' && !isHash(commit))) {
+        return send(res, 400, { error: 'Unknown comparison, or the commit is not a hash.' });
+      }
       const root = await repositoryRoot(dataDir, url.searchParams.get('workspace'), url.searchParams.get('repository'));
-      return send(res, 200, await read(root));
+      return send(res, 200, await read(root, Date.now(), { source, commit, ignoreWhitespace: url.searchParams.get('ignoreWhitespace') === '1' }));
     } catch (error) {
       const status = typeof error?.status === 'number' ? error.status : 500;
       return send(res, status, { error: error instanceof Error ? error.message : 'Could not compare the repository.' });

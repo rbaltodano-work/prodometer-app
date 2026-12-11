@@ -93,7 +93,7 @@ fn converting_a_communication_makes_a_linked_task_and_files_it() {
     let after = ws.list_communications(&Actor::Human, Some(&p)).unwrap();
     assert_eq!(after.len(), 1, "an unfiled communication takes the task's project");
     assert_eq!(after[0].status, CommunicationStatus::Converted);
-    assert_eq!(after[0].task_ids, [task.id.clone()]);
+    assert_eq!(after[0].task_ids, std::slice::from_ref(&task.id));
     let events = ws.list_activity(&Actor::Human, &ActivityFilter::default(), None, 10).unwrap().items;
     assert!(events
         .iter()
@@ -131,7 +131,7 @@ fn value_entries_are_checked_before_they_are_stored() {
         Some("amountMinor")
     );
     assert_eq!(
-        field(ValueEntryInput { currency: Some("usd".into()), ..savings(&p, "Bad", 1) }),
+        field(ValueEntryInput { currency: Some("US".into()), ..savings(&p, "Bad", 1) }),
         Some("currency")
     );
     assert_eq!(

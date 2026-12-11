@@ -9,8 +9,9 @@ use super::clock::new_id;
 use super::error::{ServiceError, ServiceResult};
 use super::projects::load_project;
 use super::records::{
-    AssigneeFilter, ChecklistItem, CommentKind, DependencyRef, LinkKind, ReviewState, Task, TaskAssignee,
-    TaskComment, TaskDetail, TaskFilter, TaskInput, TaskLink, TaskPatch, TaskPlacement,
+    AssigneeFilter, ChecklistItem, CommentAnchor, CommentKind, DependencyRef, LineSide, LinkKind,
+    ReviewFocus, ReviewState, Task, TaskAssignee, TaskComment, TaskDetail, TaskFilter, TaskInput, TaskLink,
+    TaskPatch, TaskPlacement,
 };
 use super::workspace::{parse_column, Event, WorkspaceService};
 use crate::domain::input;
@@ -71,9 +72,13 @@ impl WorkspaceService {
         let mut tasks = Vec::new();
         for task in rows {
             let task = task?;
-            if actor.can_see_project(&task.project_id) {
-                tasks.push(task);
+            if !actor.can_see_project(&task.project_id) {
+                continue;
             }
+            if filter.available_only && !rules::is_claimable(&facts(self.conn(), &task)?) {
+                continue;
+            }
+            tasks.push(task);
         }
         Ok(tasks)
     }
@@ -86,7 +91,7 @@ impl WorkspaceService {
         )?;
         let checklist = stmt.query_map([id], checklist_from_row)?.collect::<rusqlite::Result<_>>()?;
         let mut stmt =
-            conn.prepare("SELECT * FROM task_comment WHERE task_id = ?1 ORDER BY created_at, id")?;
+            conn.prepare(&format!("{COMMENT_SELECT} WHERE c.task_id = ?1 ORDER BY c.created_at, c.id"))?;
         let comments = stmt.query_map([id], comment_from_row)?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare("SELECT * FROM task_link WHERE task_id = ?1 ORDER BY created_at, id")?;
         let links = stmt.query_map([id], link_from_row)?.collect::<rusqlite::Result<_>>()?;
@@ -499,6 +504,19 @@ impl WorkspaceService {
 
     /// An agent hands over a task it holds. This is a request for review, not completion.
     pub fn submit_for_review(&self, actor: &Actor, id: &str, summary: &str) -> ServiceResult<Task> {
+        self.submit_for_review_with_focus(actor, id, summary, &[])
+    }
+
+    /// The same, with the files the agent asks the reviewer to look at closely and why.
+    /// They replace any given at an earlier submission.
+    pub fn submit_for_review_with_focus(
+        &self,
+        actor: &Actor,
+        id: &str,
+        summary: &str,
+        focus: &[ReviewFocus],
+    ) -> ServiceResult<Task> {
+        let focus = check_focus(focus)?;
         self.write(|tx| {
             self.check_agent_session(tx, actor)?;
             let task = visible_task(tx, actor, id)?;
@@ -510,6 +528,14 @@ impl WorkspaceService {
             )?;
             self.apply_status(tx, &task, TaskStatus::InReview, &rank)?;
             tx.execute("UPDATE task SET review_summary = ?2 WHERE id = ?1", params![id, summary])?;
+            tx.execute("DELETE FROM task_review_focus WHERE task_id = ?1", [id])?;
+            for (order, item) in focus.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO task_review_focus (id, task_id, path, note, sort_order, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![new_id(), id, item.path, item.note, order as i64, self.now()],
+                )?;
+            }
             self.log_task(
                 tx,
                 actor,
@@ -534,11 +560,17 @@ impl WorkspaceService {
             rules::check_review_decision(actor, &facts(tx, &task)?)?;
             let note = input::optional(note);
             let to = decision.resulting_status();
-            if decision == ReviewDecision::RequestChanges && note.is_none() {
-                return Err(ServiceError::InvalidInput {
-                    field: "note",
-                    reason: "Say what needs to change.".into(),
-                });
+            if decision == ReviewDecision::RequestChanges {
+                // Comments the person left on the changed lines since the task was submitted.
+                let line_comments: u32 = tx.query_row(
+                    "SELECT count(*) FROM task_comment c JOIN task_comment_anchor a ON a.comment_id = c.id
+                     JOIN task t ON t.id = c.task_id
+                     WHERE c.task_id = ?1 AND c.author_kind = 'human'
+                       AND c.created_at >= coalesce(t.review_submitted_at, 0)",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                rules::check_change_request(note.is_some(), line_comments)?;
             }
             let rank = rank::between(last_rank(tx, &task.project_id, to, Some(id))?.as_deref(), None)?;
             self.apply_status(tx, &task, to, &rank)?;
@@ -588,7 +620,7 @@ impl WorkspaceService {
         })
     }
 
-    fn insert_comment(
+    pub(super) fn insert_comment(
         &self,
         conn: &Connection,
         actor: &Actor,
@@ -608,6 +640,7 @@ impl WorkspaceService {
             author_label: self.actor_label(conn, actor)?,
             body: body.to_owned(),
             created_at: self.now(),
+            anchor: None,
         };
         conn.execute(
             "INSERT INTO task_comment (id, task_id, kind, author_kind, author_session_id, author_label, body, created_at)
@@ -834,7 +867,7 @@ impl WorkspaceService {
         })
     }
 
-    fn log_task(
+    pub(super) fn log_task(
         &self,
         conn: &Connection,
         actor: &Actor,
@@ -858,7 +891,7 @@ impl WorkspaceService {
 // ---- Helpers ---------------------------------------------------------------
 
 /// The task, if the actor may see it. Out of reach reads the same as missing.
-fn visible_task(conn: &Connection, actor: &Actor, id: &str) -> ServiceResult<Task> {
+pub(super) fn visible_task(conn: &Connection, actor: &Actor, id: &str) -> ServiceResult<Task> {
     let task = conn
         .query_row(&format!("{TASK_SELECT} WHERE t.id = ?1"), [id], task_from_row)
         .optional()?
@@ -873,7 +906,7 @@ fn load_task(conn: &Connection, id: &str) -> ServiceResult<Task> {
 }
 
 /// What the lifecycle rules need to know about a task.
-fn facts(conn: &Connection, task: &Task) -> ServiceResult<TaskFacts> {
+pub(super) fn facts(conn: &Connection, task: &Task) -> ServiceResult<TaskFacts> {
     let unmet: u32 = conn.query_row(
         "SELECT count(*) FROM task_dependency d JOIN task dep ON dep.id = d.depends_on_task_id
          WHERE d.task_id = ?1 AND dep.status <> 'done'",
@@ -1037,6 +1070,45 @@ pub(super) fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     })
 }
 
+/// At most this many files to look at closely, each with a note of at most 1,000 characters.
+const MAX_FOCUS: usize = 50;
+
+/// The files an agent asks the reviewer to look at, as repository-relative paths.
+fn check_focus(focus: &[ReviewFocus]) -> ServiceResult<Vec<ReviewFocus>> {
+    if focus.len() > MAX_FOCUS {
+        return Err(ServiceError::InvalidInput {
+            field: "look_closely",
+            reason: format!("Name at most {MAX_FOCUS} files to look at closely."),
+        });
+    }
+    let mut checked: Vec<ReviewFocus> = Vec::new();
+    for item in focus {
+        let segments =
+            crate::domain::scope::normalize(&item.path).map_err(|_| ServiceError::InvalidInput {
+                field: "look_closely",
+                reason: format!("\"{}\" is not a path inside the repository.", item.path.trim()),
+            })?;
+        if segments.is_empty() || segments.join("/").len() > 1024 {
+            return Err(ServiceError::InvalidInput {
+                field: "look_closely",
+                reason: "Name a file or folder for each thing to look at closely.".into(),
+            });
+        }
+        let note = item.note.trim();
+        if note.chars().count() > 1000 {
+            return Err(ServiceError::InvalidInput {
+                field: "look_closely",
+                reason: "Keep each note to 1,000 characters.".into(),
+            });
+        }
+        let path = segments.join("/");
+        if !checked.iter().any(|c| c.path == path) {
+            checked.push(ReviewFocus { path, note: note.to_owned() });
+        }
+    }
+    Ok(checked)
+}
+
 fn checklist_from_row(row: &Row<'_>) -> rusqlite::Result<ChecklistItem> {
     Ok(ChecklistItem {
         id: row.get("id")?,
@@ -1046,7 +1118,24 @@ fn checklist_from_row(row: &Row<'_>) -> rusqlite::Result<ChecklistItem> {
     })
 }
 
-fn comment_from_row(row: &Row<'_>) -> rusqlite::Result<TaskComment> {
+/// The columns `comment_from_row` reads, with the comment's anchor when it has one.
+pub(super) const COMMENT_SELECT: &str = "SELECT c.*, a.repository_id AS anchor_repository_id,
+            a.commit_sha AS anchor_commit_sha, a.path AS anchor_path, a.side AS anchor_side,
+            a.line_start AS anchor_line_start, a.line_end AS anchor_line_end
+     FROM task_comment c LEFT JOIN task_comment_anchor a ON a.comment_id = c.id";
+
+pub(super) fn comment_from_row(row: &Row<'_>) -> rusqlite::Result<TaskComment> {
+    let anchor = match row.get::<_, Option<String>>("anchor_commit_sha").unwrap_or(None) {
+        None => None,
+        Some(commit_sha) => Some(CommentAnchor {
+            repository_id: row.get("anchor_repository_id")?,
+            commit_sha,
+            path: row.get("anchor_path")?,
+            side: parse_column(row, "anchor_side", LineSide::parse)?,
+            line_start: row.get("anchor_line_start")?,
+            line_end: row.get("anchor_line_end")?,
+        }),
+    };
     Ok(TaskComment {
         id: row.get("id")?,
         task_id: row.get("task_id")?,
@@ -1055,6 +1144,7 @@ fn comment_from_row(row: &Row<'_>) -> rusqlite::Result<TaskComment> {
         author_label: row.get("author_label")?,
         body: row.get("body")?,
         created_at: row.get("created_at")?,
+        anchor,
     })
 }
 

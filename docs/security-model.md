@@ -17,11 +17,12 @@ application and the MCP endpoint.
 | Human-only approval | Agent changes to persistent context and to repository documents are stored as proposals and applied only when the human approves. |
 | No silent overwrite | A proposal carries the hash of its target. If the target changed, approval produces a conflict instead of writing. |
 | Confined file access | Prodometer reads and writes only files the user has associated, inside repositories the user has added. Paths are canonicalized and checked against the repository root on every access; symbolic links that leave the root are refused. |
-| Credentials | GitHub tokens are stored in the OS credential store. Agent tokens are shown once and stored only as hashes. No secret is written to the database, a log or a configuration file. |
+| Credentials | Prodometer holds no GitHub token: pull requests are read with the GitHub CLI, which keeps its own credential in the OS credential store. Agent tokens are shown once and stored only as hashes. No secret is written to the database, a log or a configuration file. |
 | Local MCP only | The endpoint binds to 127.0.0.1, validates the `Origin` header and requires a bearer token. |
 | Narrow MCP surface | No tool runs SQL, runs a shell command, accepts an arbitrary file path or returns a secret. |
 | Restricted webview | The UI can call Prodometer's own commands only. No filesystem or shell plugin is exposed to it, and a strict content security policy applies. |
-| Read-only Git and GitHub | Prodometer never stages, commits, fetches, pushes or merges, and requests only read permissions. |
+| Read-only Git and GitHub | Prodometer never stages, commits, fetches, pushes or merges. Only `gh pr view` runs, and only after the person turns it on. |
+| No program started through a repository | Diffs run only Git's built-in diff (no external diff tool or text converter). Reading the working tree switches off every filter driver the repository's config names, and reading history never checks signatures, so a repository's config cannot make a read start another program. |
 | Audit trail | Every agent mutation is recorded in the activity log with its session. Activity events cannot be edited. |
 | No outbound data | No telemetry. No project content is sent to any model provider. The only network calls are to an integration the user configured. |
 

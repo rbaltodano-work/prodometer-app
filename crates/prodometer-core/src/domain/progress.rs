@@ -4,7 +4,8 @@
 //! tasks done is never offered as an estimate of how complete the project is unless the
 //! user chose that method, and even then the basis text says what it measures.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProgressMethod {
     /// A percentage the user typed in.
     Manual,
@@ -44,7 +45,8 @@ pub struct ProgressInputs {
     pub tasks_done: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Progress {
     /// `None` when the chosen method has nothing to measure yet.
     pub percent: Option<u8>,

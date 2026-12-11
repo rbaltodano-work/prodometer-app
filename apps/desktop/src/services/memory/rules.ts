@@ -469,6 +469,21 @@ export function findOverlaps(scopes: DeclaredScope[]): ScopeOverlap[] {
   return overlaps;
 }
 
+/** Does a declared scope contain `path`? The empty scope is the whole repository (scope.rs `covers`). */
+export function coversScope(scope: string[], path: string): boolean {
+  const segments = path.split('/').filter((s) => s !== '' && s !== '.');
+  return scope.length <= segments.length && scope.every((s, i) => s.toLowerCase() === segments[i]!.toLowerCase());
+}
+
+/**
+ * The changed paths that none of the scopes declared for `repositoryId` contains; a scope
+ * naming no repository counts for every one (scope.rs `outside_scopes`). Advisory.
+ */
+export function outsideScopes(paths: string[], scopes: DeclaredScope[], repositoryId: string | null): string[] {
+  const relevant = scopes.filter((s) => s.repositoryId === null || repositoryId === null || s.repositoryId === repositoryId);
+  return paths.filter((p) => !relevant.some((s) => coversScope(s.segments, p)));
+}
+
 // ---- Progress reports (domain/report.rs) ------------------------------------
 
 export interface ReportPeriod {

@@ -65,8 +65,12 @@ export interface DiffFile {
   truncated: boolean;
 }
 
+export type DiffSource = 'upstream' | 'uncommitted' | 'branch' | 'commit';
+export const DIFF_SOURCES: DiffSource[];
+
 export interface FolderDiff {
-  state: 'ok' | 'no_upstream' | 'too_large' | 'git_missing' | 'error';
+  source: DiffSource;
+  state: 'ok' | 'no_upstream' | 'no_base' | 'no_commits' | 'no_commit' | 'too_large' | 'git_missing' | 'error';
   checkedAt: number;
   message: string | null;
   base: string | null;
@@ -76,14 +80,22 @@ export interface FolderDiff {
   omittedFiles: number;
   unstaged: number;
   untracked: number;
+  commit: NonNullable<FolderStatus['recentCommits']>[number] | null;
 }
 
-export function diffArguments(baseHash: string): string[];
+export interface DiffRequest {
+  source?: DiffSource;
+  commit?: string;
+  ignoreWhitespace?: boolean;
+}
+
+export function diffArguments(global: string[], command: string[], revisions: string[], options?: { ignoreWhitespace?: boolean }): string[];
+export function filterOverrides(configNames: string): string[] | null;
 export function unquotePath(text: string): string;
 export function parseDiff(output: string, limits?: { maxFiles?: number; maxLines?: number; maxFileLines?: number }): { files: DiffFile[]; omittedFiles: number };
-export function readDiff(root: string, now?: number): Promise<FolderDiff>;
+export function readDiff(root: string, now?: number, request?: DiffRequest): Promise<FolderDiff>;
 export function createDiffHandler(
   dataDir: string,
-  read?: (root: string) => Promise<unknown>,
+  read?: (root: string, now: number, request: DiffRequest) => Promise<unknown>,
 ): (req: StoreRequest, res: StoreResponse) => Promise<void>;
 export function previewGit(dataDir?: string): Plugin;

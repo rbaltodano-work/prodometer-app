@@ -122,14 +122,14 @@ function RepositoryItem({ repository, status, canDiff, onUnlink }: { repository:
         <div className={status.state === 'no_folder' ? 'note' : 'note note-attention'}>{status.message}</div>
       ) : null}
 
-      {canDiff && upstream ? (
+      {canDiff && read ? (
         <div className="stack">
           <div>
             <button className="button button-quiet button-small" type="button" aria-expanded={comparing} onClick={() => setComparing((v) => !v)}>
-              {comparing ? 'Hide changes' : `Show changes against ${upstream.name}`}
+              {comparing ? 'Hide changes' : 'Show changes'}
             </button>
           </div>
-          {comparing ? <RepositoryDiffView repositoryId={repository.id} /> : null}
+          {comparing ? <RepositoryDiffView repositoryId={repository.id} commits={read.recentCommits} hasUpstream={upstream !== null} /> : null}
         </div>
       ) : null}
 

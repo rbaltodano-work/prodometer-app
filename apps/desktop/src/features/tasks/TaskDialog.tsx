@@ -10,6 +10,9 @@ import { COMMIT_ICON, DELETE_ICON, MILESTONE_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON,
 import { DatePicker } from '../../ui/DatePicker';
 import { Ticker } from '../../ui/Ticker';
 import { LinkedText } from '../../ui/LinkedText';
+import { linesLabel } from '../../ui/diffRows';
+import { TaskChanges } from './TaskChanges';
+import type { PullRequestStatus, TaskLink } from '../../domain/types';
 
 export function TaskDialog({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const task = useLoad(['task', taskId], (c) => c.getTask(taskId));
@@ -76,6 +79,7 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
         <Checklist task={task} act={act} />
         <Dependencies task={task} act={act} />
         <Links task={task} act={act} />
+        <TaskChanges task={task} />
         <Comments task={task} act={act} />
       </div>
 
@@ -154,11 +158,11 @@ function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) 
 function ReviewPanel({ task, act }: { task: TaskDetail; act: Act }) {
   const [note, setNote] = useState('');
   if (task.status !== 'in_review') {
-    if (task.reviewState === 'changes_requested' && task.reviewNote) {
+    if (task.reviewState === 'changes_requested') {
       return (
         <div className="panel panel-review">
           <div className="panel-title">You asked for changes</div>
-          <p className="prose"><LinkedText text={task.reviewNote} /></p>
+          {task.reviewNote ? <p className="prose"><LinkedText text={task.reviewNote} /></p> : <p className="prose">In your comments on the changed lines, below.</p>}
         </div>
       );
     }
@@ -168,7 +172,7 @@ function ReviewPanel({ task, act }: { task: TaskDetail; act: Act }) {
     <div className="panel panel-review">
       <div className="panel-title">Waiting for your review</div>
       <p className="prose">{task.reviewSummary ? <LinkedText text={task.reviewSummary} /> : 'No summary was given.'}</p>
-      <Field label="Note" hint="Required when asking for changes." error={fieldError(act.error, 'note')}>
+      <Field label="Note" hint="Needed to ask for changes, unless you left comments on the changed lines." error={fieldError(act.error, 'note')}>
         <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <div className="inline-form">
@@ -366,6 +370,7 @@ function Links({ task, act }: { task: TaskDetail; act: Act }) {
                 </a>
               ) : null}{' '}
               {link.title}
+              {link.kind === 'pull_request' ? <PullRequestLine link={link} /> : null}
             </span>
             <button className="button button-quiet button-small" type="button" aria-label="Remove link" onClick={() => void act.run((c) => c.removeLink(link.id))}>
               Remove
@@ -405,6 +410,40 @@ function Links({ task, act }: { task: TaskDetail; act: Act }) {
   );
 }
 
+const PR_STATE_LABEL = { open: 'Open', closed: 'Closed', merged: 'Merged' } as const;
+const REVIEW_LABEL = { approved: 'approved', changes_requested: 'changes requested', review_required: 'review required' } as const;
+
+/** One line of what GitHub says about a pull request: its state, review and checks. */
+export function pullRequestSummary(status: PullRequestStatus): string {
+  const parts: string[] = [];
+  if (status.prState) parts.push(status.isDraft && status.prState === 'open' ? 'Draft' : PR_STATE_LABEL[status.prState]);
+  if (status.reviewDecision) parts.push(REVIEW_LABEL[status.reviewDecision]);
+  const { passed, failed, pending } = status.checks;
+  if (passed + failed + pending > 0) {
+    const checks = [`${passed} passed`];
+    if (failed > 0) checks.push(`${failed} failed${status.failingChecks.length ? ` (${status.failingChecks.join(', ')})` : ''}`);
+    if (pending > 0) checks.push(`${pending} running`);
+    parts.push(`checks: ${checks.join(', ')}`);
+  } else if (status.prState) {
+    parts.push('no checks');
+  }
+  return parts.join(' · ');
+}
+
+function PullRequestLine({ link }: { link: TaskLink }) {
+  const status = useLoad(['pullRequestStatus', link.id], (c) => c.pullRequestStatus(link.id), { keepPrevious: true });
+  const s = status.data;
+  if (!s || s.state === 'unavailable') return null;
+  if (s.state !== 'ok') return <span className="pr-status faint">{s.message}</span>;
+  const tone = s.checks.failed > 0 || s.reviewDecision === 'changes_requested' ? 'pr-status-bad' : s.prState === 'merged' || (s.checks.passed > 0 && s.checks.pending === 0) ? 'pr-status-good' : '';
+  return (
+    <span className={`pr-status ${tone}`} title={`Read from GitHub ${timeAgo(s.checkedAt)}`}>
+      {pullRequestSummary(s)}
+      {s.number !== null ? <span className="faint"> · #{s.number}</span> : null}
+    </span>
+  );
+}
+
 const COMMENT_KIND_LABEL = { comment: null, progress: 'Progress', blocker: 'Blocker', review: 'Review' } as const;
 
 function Comments({ task, act }: { task: TaskDetail; act: Act }) {
@@ -418,6 +457,12 @@ function Comments({ task, act }: { task: TaskDetail; act: Act }) {
           <div className="comment-meta">
             <strong>{comment.authorKind === 'human' ? 'You' : comment.authorLabel}</strong>
             {COMMENT_KIND_LABEL[comment.kind] ? <span className="badge badge-plain">{COMMENT_KIND_LABEL[comment.kind]}</span> : null}
+            {comment.anchor ? (
+              <span className="mono">
+                on {comment.anchor.path} {comment.anchor.side === 'old' ? 'old ' : ''}
+                {linesLabel(comment.anchor.lineStart, comment.anchor.lineEnd)} · {comment.anchor.commitSha.slice(0, 7)}
+              </span>
+            ) : null}
             <span title={formatDateTime(comment.createdAt)}>{timeAgo(comment.createdAt)}</span>
           </div>
           <p className="prose"><LinkedText text={comment.body} /></p>

@@ -141,7 +141,8 @@ impl RegistryService {
         self.open_workspace(&id)
     }
 
-    fn open_workspace(&self, id: &str) -> ServiceResult<WorkspaceService> {
+    /// Opens one workspace's data by id, whether or not it is the active one.
+    pub fn open_workspace(&self, id: &str) -> ServiceResult<WorkspaceService> {
         let file_name: String = self
             .conn
             .query_row("SELECT file_name FROM workspace WHERE id = ?1", [id], |r| r.get(0))

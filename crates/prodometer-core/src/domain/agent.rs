@@ -33,7 +33,8 @@ impl ReportedStatus {
 }
 
 /// What Prodometer shows for a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SessionState {
     Idle,
     Working,

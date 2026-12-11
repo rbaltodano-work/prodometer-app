@@ -195,13 +195,16 @@ describe('repositories tab', () => {
     };
     await renderTab(reader, [{ name: 'web', localPath: '/work/atlas-web' }], null, diffs);
     const item = await screen.findByRole('listitem', { name: 'web' });
-    const show = await within(item).findByRole('button', { name: 'Show changes against origin/feature/parcels' });
+    const show = await within(item).findByRole('button', { name: 'Show changes' });
     expect(show.getAttribute('aria-expanded')).toBe('false');
     await user.click(show);
 
-    const diff = await within(item).findByLabelText('Changes against origin/feature/parcels');
+    const diff = await within(item).findByLabelText('Changes: not pushed against origin/feature/parcels');
     expect(diff.textContent).toMatch(/as of your last fetch, 3 h ago/);
     expect(diff.textContent).toMatch(/Not included: 2 changed files not staged and 1 new file Git does not track/);
+    // The other comparisons are offered, and the commit picker lists the recent commits.
+    expect(within(diff).getByRole('radio', { name: 'Uncommitted' })).toBeTruthy();
+    expect(within(diff).getByRole('radio', { name: 'This branch' })).toBeTruthy();
     expect(diff.textContent).toMatch(/2 files/);
     // A file's lines are drawn only once it is opened.
     expect(within(diff).queryByText('title: "Parcel outlines",', { exact: false })).toBeNull();
@@ -211,10 +214,10 @@ describe('repositories tab', () => {
     expect(await within(diff).findByText(/binary file\. Its contents are not shown/i)).toBeTruthy();
 
     await user.click(within(item).getByRole('button', { name: 'Hide changes' }));
-    expect(within(item).queryByLabelText('Changes against origin/feature/parcels')).toBeNull();
+    expect(within(item).queryByLabelText(/^Changes/)).toBeNull();
   });
 
-  it('offers no comparison without a diff reader or an upstream branch', async () => {
+  it('offers no comparison without a diff reader', async () => {
     await renderTab(reader, [{ name: 'web', localPath: '/work/atlas-web' }]);
     const item = await screen.findByRole('listitem', { name: 'web' });
     await within(item).findByText('feature/parcels');

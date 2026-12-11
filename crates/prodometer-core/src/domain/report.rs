@@ -46,7 +46,8 @@ pub fn check_period(start: &str, end: &str, from: i64, to: i64, now: i64) -> Res
 }
 
 /// Work counted in a report but not listed item by item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OtherWork {
     TasksCreated,
     ContextEdited,
@@ -104,7 +105,7 @@ mod tests {
     #[test]
     fn only_the_human_makes_reports() {
         assert!(check_access(&Actor::Human).is_ok());
-        assert_eq!(check_access(&standard_agent()).unwrap_err().code(), "forbidden");
+        assert_eq!(check_access(&standard_agent("session-1")).unwrap_err().code(), "forbidden");
     }
 
     #[test]

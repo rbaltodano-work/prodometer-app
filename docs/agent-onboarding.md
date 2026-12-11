@@ -3,8 +3,8 @@
 Copy the section below into the instructions of an agent that should coordinate through
 Prodometer, for example into a project's `AGENTS.md`. Adjust the project name.
 
-**Status: this describes the planned MCP interface, which is not implemented yet.** See
-[mcp-tools.md](mcp-tools.md).
+**Status: the MCP interface this describes is built** (2026-12-10) and served by the desktop
+app at `http://127.0.0.1:7319/mcp`. See [mcp-tools.md](mcp-tools.md) to connect.
 
 ---
 
@@ -44,7 +44,10 @@ Work on one claimed task at a time.
   while you are working so Prodometer does not show you as stale.
 - If you cannot continue, call `report_blocker` with a specific reason and what would
   unblock you. Then stop working on that task.
-- Record commits with `link_commit` and pull requests with `link_pull_request`.
+- Record commits with `link_commit` and pull requests with `link_pull_request`. The human
+  reviews the diff of every commit you link, so link each one that belongs to the task.
+- Call `declare_work_scope` with the paths you intend to change. When you submit, files
+  you changed outside that scope are pointed out to the reviewer.
 - Use `update_working_context` for things the next agent should know now: a known bug, a
   temporary workaround, a coordination note.
 
@@ -52,10 +55,13 @@ Work on one claimed task at a time.
 
 1. Check your work against every acceptance criterion.
 2. Call `submit_task_for_review` with a summary: what you changed, how you verified it, and
-   anything you did not do or could not verify.
+   anything you did not do or could not verify. Name the files that most need a careful
+   look in `look_closely`, each with why: `[{"path": "src/area.ts", "note": "the rounding"}]`.
 3. Stop. The task is now In Review. **You cannot mark it Done and should not try.** The
    human will approve it or send it back with notes. If it comes back, read the notes with
-   `get_task` and continue.
+   `get_task` and continue. A comment with an `anchor` is about specific lines of one of
+   your commits: the commit, the file, the side (`old` is before the commit, `new` after
+   it) and the lines.
 
 Saying a task is complete is a request for review, not a statement of fact. Be accurate
 about what you verified.
