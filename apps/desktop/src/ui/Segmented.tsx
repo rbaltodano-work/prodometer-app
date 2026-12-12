@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { SegmentThumb } from './SegmentThumb';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -50,6 +51,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           </button>
         );
       })}
+      <SegmentThumb active={value} />
     </div>
   );
 }

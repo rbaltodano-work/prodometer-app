@@ -8,6 +8,7 @@ use rusqlite::params;
 
 use super::records::*;
 use super::*;
+use crate::domain::project::ProjectColor;
 use crate::domain::task::{ReviewDecision, TaskStatus};
 use crate::domain::{Actor, AgentAccess, AgentIdentity, ProjectScope};
 
@@ -131,6 +132,90 @@ fn workspaces_can_be_created_renamed_archived_restored_and_switched() {
 }
 
 #[test]
+fn a_workspace_icon_follows_its_name_until_one_is_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = RegistryService::open(dir.path(), clock()).unwrap();
+    let icon_of = |id: &str| {
+        registry.list(&Actor::Human).unwrap().workspaces.into_iter().find(|w| w.id == id).unwrap().icon
+    };
+    let first = registry.list(&Actor::Human).unwrap().workspaces[0].clone();
+    // "Personal" is the name of the first workspace, and it suggests a person.
+    assert_eq!(first.icon, "user");
+    let work = registry.create(&Actor::Human, "Work").unwrap();
+    assert_eq!(work.icon, "briefcase");
+    assert_eq!(registry.create(&Actor::Human, "Home").unwrap().icon, "home");
+    assert_eq!(registry.create(&Actor::Human, "Acme").unwrap().icon, "briefcase");
+
+    // With no icon chosen, renaming changes the icon too.
+    assert_eq!(registry.rename(&Actor::Human, &first.id, "School").unwrap().icon, "school");
+
+    // A chosen icon is kept through a rename, and only a listed one is accepted.
+    assert_eq!(registry.set_icon(&Actor::Human, &first.id, "rocket").unwrap().icon, "rocket");
+    assert_eq!(registry.rename(&Actor::Human, &first.id, "Travel").unwrap().icon, "rocket");
+    assert_eq!(code(registry.set_icon(&Actor::Human, &first.id, "<svg>")), "invalid_input");
+    assert_eq!(icon_of(&first.id), "rocket");
+    assert_eq!(code(registry.set_icon(&Actor::Human, "missing", "star")), "not_found");
+
+    // The icon's colour is none until one is chosen, and then one of the folder colours.
+    assert_eq!(work.color, None);
+    assert_eq!(registry.set_color(&Actor::Human, &work.id, "teal").unwrap().color, Some(ProjectColor::Teal));
+    assert_eq!(registry.rename(&Actor::Human, &work.id, "Work").unwrap().color, Some(ProjectColor::Teal));
+    assert_eq!(code(registry.set_color(&Actor::Human, &work.id, "magenta")), "invalid_input");
+    assert_eq!(code(registry.set_color(&Actor::Human, "missing", "teal")), "not_found");
+
+    // An archived workspace can be given an icon too, and what was chosen survives a restart.
+    registry.archive(&Actor::Human, &work.id).unwrap();
+    registry.set_icon(&Actor::Human, &work.id, "laptop").unwrap();
+    drop(registry);
+    let registry = RegistryService::open(dir.path(), clock()).unwrap();
+    let icons: Vec<_> =
+        registry.list(&Actor::Human).unwrap().workspaces.into_iter().map(|w| (w.name, w.icon)).collect();
+    assert!(icons.contains(&("Work".to_owned(), "laptop".to_owned())));
+    let work_after =
+        registry.list(&Actor::Human).unwrap().workspaces.into_iter().find(|w| w.id == work.id).unwrap();
+    assert_eq!(work_after.color, Some(ProjectColor::Teal));
+    assert!(icons.contains(&("Travel".to_owned(), "rocket".to_owned())));
+    assert!(icons.contains(&("Home".to_owned(), "home".to_owned())));
+}
+
+#[test]
+fn a_workspace_can_be_removed_for_good_after_typing_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = RegistryService::open(dir.path(), clock()).unwrap();
+    let first = registry.list(&Actor::Human).unwrap().workspaces[0].clone();
+    let work = registry.create(&Actor::Human, "Work").unwrap();
+    // Open it and put something in it, then let go of it, as the application does.
+    drop(project(&registry.open_workspace(&work.id).unwrap(), "OFFICE"));
+    let workspace_files = || std::fs::read_dir(dir.path().join("workspaces")).unwrap().count();
+    let before = workspace_files();
+
+    // The name must be typed exactly, and nothing is removed on a mismatch.
+    let wrong = registry.remove(&Actor::Human, &work.id, "work").unwrap_err();
+    assert_eq!(wrong.code(), "invalid_input");
+    assert_eq!(registry.list(&Actor::Human).unwrap().workspaces.len(), 2);
+    assert_eq!(workspace_files(), before);
+
+    // Removing the open workspace leaves another one open.
+    registry.switch(&Actor::Human, &work.id).unwrap();
+    registry.remove(&Actor::Human, &work.id, "Work").unwrap();
+    let list = registry.list(&Actor::Human).unwrap();
+    assert_eq!(list.workspaces.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), [first.id.as_str()]);
+    assert_eq!(list.active_id, first.id);
+    assert_eq!(code(registry.open_workspace(&work.id)), "not_found");
+    // Its file is gone, and the name can be used again.
+    assert!(workspace_files() < before);
+    let other = registry.create(&Actor::Human, "Work").unwrap().id;
+
+    // The only open workspace cannot be removed, even by typing its name.
+    registry.archive(&Actor::Human, &other).unwrap();
+    assert_eq!(code(registry.remove(&Actor::Human, &first.id, "Personal")), "invalid_state");
+    // An archived workspace can be removed.
+    registry.remove(&Actor::Human, &other, "Work").unwrap();
+    assert_eq!(registry.list(&Actor::Human).unwrap().workspaces.len(), 1);
+    assert_eq!(code(registry.remove(&Actor::Human, "missing", "x")), "not_found");
+}
+
+#[test]
 fn only_the_human_manages_workspaces() {
     let dir = tempfile::tempdir().unwrap();
     let registry = RegistryService::open(dir.path(), clock()).unwrap();
@@ -143,6 +228,10 @@ fn only_the_human_manages_workspaces() {
     });
     assert_eq!(code(registry.list(&agent)), "forbidden");
     assert_eq!(code(registry.create(&agent, "Mine")), "forbidden");
+    let id = registry.list(&Actor::Human).unwrap().active_id;
+    assert_eq!(code(registry.remove(&agent, &id, "Personal")), "forbidden");
+    assert_eq!(code(registry.set_icon(&agent, &id, "star")), "forbidden");
+    assert_eq!(code(registry.set_color(&agent, &id, "red")), "forbidden");
 }
 
 #[test]

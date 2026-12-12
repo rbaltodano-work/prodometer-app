@@ -237,6 +237,8 @@ export function ReorderList<T>({ items, idOf, nameOf, onReorder, renderItem, ite
       >
         <ul
           {...listProps}
+          // While an item is carried, so the page can stop the items under the pointer reacting to it.
+          data-reordering={active ? '' : undefined}
           ref={(node) => {
             listRef.current = node;
             assignRef(ref, node);

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field } from './components';
 import { DatePicker, DateRangePicker } from './DatePicker';
+import { ProjectColorProvider } from './ProjectColor';
 
 function Harness({ initial = '2026-12-01', min, max, onChange }: { initial?: string; min?: string; max?: string; onChange?: (iso: string) => void }) {
   const [value, setValue] = useState(initial);
@@ -78,6 +79,32 @@ describe('DatePicker', () => {
     expect(screen.getByRole('grid', { name: 'January 2027' })).toBeTruthy();
   });
 
+  it('points at and picks a day of the next month without turning the page', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Due date' }));
+    const jan2 = screen.getByRole('gridcell', { name: 'January 2, 2027' });
+    await user.hover(jan2);
+    expect(screen.getByRole('grid', { name: 'December 2026' })).toBeTruthy();
+    expect(jan2.classList.contains('active')).toBe(true);
+    await user.click(jan2);
+    expect(onChange).toHaveBeenCalledWith('2027-01-02');
+  });
+
+  it('turns one month on from a day of the next month', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Due date' }));
+    await user.hover(screen.getByRole('gridcell', { name: 'January 2, 2027' }));
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(screen.getByRole('grid', { name: 'January 2027' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    await user.hover(screen.getByRole('gridcell', { name: 'November 30, 2026' }));
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(screen.getByRole('grid', { name: 'November 2026' })).toBeTruthy();
+  });
+
   it('does not pick a day outside the allowed range', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -116,6 +143,8 @@ describe('DatePicker', () => {
     const cell = (name: string) => screen.getByRole('gridcell', { name });
     const filled = () => Array.from(document.querySelectorAll<HTMLElement>('.date-band[data-on="true"]'));
     const days = (name: RegExp) => screen.getAllByRole('gridcell').filter((c) => c.getAttribute('aria-selected') === 'true' && name.test(c.getAttribute('aria-label') ?? ''));
+    /** The footer's counter: the length at one end, the business days at the other. */
+    const count = () => Array.from(screen.getByRole('status').children).map((c) => c.textContent);
 
     it('shows the range in the field', () => {
       render(<RangeHarness initial={{ start: '2026-12-01', end: '2026-12-15' }} />);
@@ -127,14 +156,15 @@ describe('DatePicker', () => {
       const onChange = vi.fn();
       render(<RangeHarness onChange={onChange} />);
       await user.click(screen.getByRole('button', { name: 'Days' }));
-      expect(screen.getByRole('status').textContent).toBe('Choose the first day');
+      expect(count()).toEqual([]);
       await user.click(cell('December 3, 2026'));
       expect(onChange).not.toHaveBeenCalled();
       expect(screen.getByRole('grid', { name: 'December 2026' })).toBeTruthy();
-      expect(screen.getByRole('status').textContent).toBe('Choose the last day');
+      expect(count()).toEqual(['1 Day', 'or 1 Business Day']);
 
       // Directly under the start: the rest of that week, then the start's column in the next.
       await user.hover(cell('December 10, 2026'));
+      expect(count()).toEqual(['1 Week & 1 Day', 'or 6 Business Days']);
       const [first, second, ...more] = filled();
       expect(more).toHaveLength(0);
       expect(first?.style.getPropertyValue('--from')).toBe('4');
@@ -145,6 +175,18 @@ describe('DatePicker', () => {
       expect(first?.style.getPropertyValue('--delay')).toBe('0ms');
       expect(second?.style.getPropertyValue('--delay')).toBe(first?.style.getPropertyValue('--ms'));
       expect(days(/December/).map((c) => c.getAttribute('aria-label'))).toContain('December 7, 2026');
+    });
+
+    it('rolls the footer numbers as the range changes', async () => {
+      const user = userEvent.setup();
+      render(<RangeHarness />);
+      await user.click(screen.getByRole('button', { name: 'Days' }));
+      await user.click(cell('December 3, 2026'));
+      expect(document.querySelector('.date-range-count .ticker-rolling')).toBeNull();
+      await user.hover(cell('December 10, 2026'));
+      // 1 business day became 6; the words still read as one line of text.
+      expect(document.querySelector('.date-range-business .ticker-rolling')).not.toBeNull();
+      expect(count()).toEqual(['1 Week & 1 Day', 'or 6 Business Days']);
     });
 
     it('sets the end with the second click, earlier day first', async () => {
@@ -158,6 +200,30 @@ describe('DatePicker', () => {
       expect(onChange).toHaveBeenCalledWith({ start: '2026-12-09', end: '2026-12-20' });
       expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.getByRole('button', { name: 'Days' }).textContent).toBe('Dec 9 – Dec 20, 2026');
+    });
+
+    it('fills on into the next month and ends there', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<RangeHarness onChange={onChange} />);
+      await user.click(screen.getByRole('button', { name: 'Days' }));
+      await user.click(cell('December 28, 2026'));
+      await user.hover(cell('January 2, 2027'));
+      expect(screen.getByRole('grid', { name: 'December 2026' })).toBeTruthy();
+      expect(days(/2027/).map((c) => c.getAttribute('aria-label'))).toEqual(['January 1, 2027', 'January 2, 2027']);
+      await user.click(cell('January 2, 2027'));
+      expect(onChange).toHaveBeenCalledWith({ start: '2026-12-28', end: '2027-01-02' });
+    });
+
+    it('starts a range on a day of the month before without turning the page', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<RangeHarness onChange={onChange} />);
+      await user.click(screen.getByRole('button', { name: 'Days' }));
+      await user.click(cell('November 30, 2026'));
+      expect(screen.getByRole('grid', { name: 'December 2026' })).toBeTruthy();
+      await user.click(cell('December 4, 2026'));
+      expect(onChange).toHaveBeenCalledWith({ start: '2026-11-30', end: '2026-12-04' });
     });
 
     it('takes one day as a range when the same day is clicked twice', async () => {
@@ -176,9 +242,9 @@ describe('DatePicker', () => {
       render(<RangeHarness onChange={onChange} initial={{ start: '2026-12-01', end: '2026-12-02' }} />);
       await user.click(screen.getByRole('button', { name: 'Days' }));
       await user.keyboard('{Enter}{ArrowDown}{ArrowRight}');
-      expect(screen.getByRole('status').textContent).toBe('Choose the last day');
+      expect(count()).toEqual(['1 Week & 1 Day', 'or 6 Business Days']);
       await user.keyboard('{Escape}');
-      expect(screen.getByRole('status').textContent).toBe('Choose the first day');
+      expect(count()).toEqual(['2 Days', 'or 2 Business Days']);
       expect(onChange).not.toHaveBeenCalled();
       // The highlighted day stays where it was (Dec 9), so the next pick starts there.
       await user.keyboard('{Enter}{ArrowDown}{ArrowRight}{Enter}');
@@ -195,7 +261,7 @@ describe('DatePicker', () => {
       render(<Limited />);
       await user.click(screen.getByRole('button', { name: 'Days' }));
       await user.click(cell('December 12, 2026'));
-      expect(screen.getByRole('status').textContent).toBe('Choose the first day');
+      expect(count()).toEqual([]);
     });
 
     const chosen = { start: '2026-12-03', end: '2026-12-10' };
@@ -242,7 +308,7 @@ describe('DatePicker', () => {
       await user.click(screen.getByRole('button', { name: 'Days' }));
       await user.click(cell('December 10, 2026'));
       expect(onChange).not.toHaveBeenCalled();
-      expect(screen.getByRole('status').textContent).toBe('Choose the last day');
+      expect(count()).toEqual(['1 Week & 1 Day', 'or 6 Business Days']);
       await user.click(cell('December 20, 2026'));
       expect(onChange).toHaveBeenCalledWith({ start: '2026-12-03', end: '2026-12-20' });
     });
@@ -295,6 +361,8 @@ describe('DatePicker', () => {
       expect(onChange).toHaveBeenLastCalledWith({ start: '2026-12-08', end: '' });
       expect(screen.getByRole('button', { name: 'Days' }).textContent).toBe('From December 8, 2026');
       await user.click(screen.getByRole('button', { name: 'Days' }));
+      // A range open at one end has no length to count.
+      expect(count()).toEqual([]);
       await user.click(cell('December 20, 2026'));
       await user.click(screen.getByRole('button', { name: 'No start date' }));
       expect(onChange).toHaveBeenLastCalledWith({ start: '', end: '2026-12-20' });
@@ -309,14 +377,61 @@ describe('DatePicker', () => {
       expect(screen.queryByRole('button', { name: 'No end date' })).toBeNull();
     });
 
-    it('clears both days', async () => {
+    it('clears both days with Delete, and has no Clear button', async () => {
       const user = userEvent.setup();
       const onChange = vi.fn();
       render(<RangeHarness onChange={onChange} initial={{ start: '2026-12-01', end: '2026-12-05' }} />);
       await user.click(screen.getByRole('button', { name: 'Days' }));
-      await user.click(screen.getByRole('button', { name: 'Clear' }));
+      expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+      await user.keyboard('{Delete}');
       expect(onChange).toHaveBeenCalledWith({ start: '', end: '' });
       expect(screen.getByRole('button', { name: 'Days' }).textContent).toBe('Choose dates');
+    });
+  });
+
+  describe('in a project', () => {
+    const menu = () => screen.getByRole('dialog');
+
+    it('takes on the folder colour of the project', async () => {
+      const user = userEvent.setup();
+      render(
+        <ProjectColorProvider color="green">
+          <Harness />
+        </ProjectColorProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      expect(menu().classList.contains('tinted')).toBe(true);
+      expect(menu().style.getPropertyValue('--tint')).toBe('var(--project-color-green)');
+    });
+
+    it('does the same for a range', async () => {
+      const user = userEvent.setup();
+      render(
+        <ProjectColorProvider color="purple">
+          <Field label="Days">
+            <DateRangePicker start="" end="" onChange={() => undefined} />
+          </Field>
+        </ProjectColorProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Days' }));
+      expect(menu().style.getPropertyValue('--tint')).toBe('var(--project-color-purple)');
+    });
+
+    it('stays neutral outside a project, and keeps the outer colour when given none', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(<Harness />);
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      expect(menu().classList.contains('tinted')).toBe(false);
+      unmount();
+      render(
+        <ProjectColorProvider color="red">
+          <ProjectColorProvider color={undefined}>
+            <Harness />
+          </ProjectColorProvider>
+        </ProjectColorProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      expect(menu().style.getPropertyValue('--tint')).toBe('var(--project-color-red)');
     });
   });
 

@@ -7,6 +7,7 @@ import { PRIORITY_LABEL } from '../../ui/format';
 import { Select } from '../../ui/Select';
 import { PRIORITY_ICON, PROJECT_ICON, TASK_STATUS_ICON, enumOptions } from '../../ui/icons';
 import { DatePicker } from '../../ui/DatePicker';
+import { ProjectColorProvider } from '../../ui/ProjectColor';
 
 type StartStatus = NonNullable<TaskInput['status']>;
 
@@ -48,45 +49,47 @@ export function NewTaskDialog({ projectId, status: startIn, from, onClose, onCre
   }
 
   return (
-    <Dialog title={from ? 'Make a task from this request' : 'New task'} onClose={onClose}>
-      {projects.data?.length === 0 ? (
-        <p className="muted">A task belongs to a project. Create a project first.</p>
-      ) : (
-        <form className="form" onSubmit={submit}>
-          <Field label="Project" error={fieldError(act.error, 'projectId')}>
-            <Select value={chosen} options={(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))} onChange={setProject} />
-          </Field>
-          <Field label="Title" error={fieldError(act.error, 'title')}>
-            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus required />
-          </Field>
-          <Field label="Description">
-            <textarea className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} />
-          </Field>
-          <Field label="Acceptance criteria" hint="What must be true for you to accept the work. Agents are shown this.">
-            <textarea className="textarea" value={acceptanceCriteria} onChange={(e) => setAcceptanceCriteria(e.target.value)} />
-          </Field>
-          <div className="form-row">
-            <Field label="Column">
-              <Select value={status} options={START_STATUSES.map((s) => ({ ...s, icon: TASK_STATUS_ICON[s.value] }))} onChange={setStatus} />
+    <ProjectColorProvider color={projects.data?.find((p) => p.project.id === chosen)?.project.color}>
+      <Dialog title={from ? 'Make a task from this request' : 'New task'} onClose={onClose}>
+        {projects.data?.length === 0 ? (
+          <p className="muted">A task belongs to a project. Create a project first.</p>
+        ) : (
+          <form className="form" onSubmit={submit}>
+            <Field label="Project" error={fieldError(act.error, 'projectId')}>
+              <Select value={chosen} options={(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))} onChange={setProject} />
             </Field>
-            <Field label="Priority">
-              <Select value={priority} options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)} onChange={setPriority} />
+            <Field label="Title" error={fieldError(act.error, 'title')}>
+              <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus required />
             </Field>
-            <Field label="Due date" error={fieldError(act.error, 'dueDate')}>
-              <DatePicker value={dueDate} onChange={setDueDate} />
+            <Field label="Description">
+              <textarea className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>
-          </div>
-          <ErrorNote error={act.error} fields={['projectId', 'title', 'dueDate']} />
-          <div className="form-actions">
-            <button className="button" type="button" onClick={onClose}>
-              Cancel
-            </button>
-            <button className="button button-primary" type="submit" disabled={act.busy || !chosen}>
-              Create task
-            </button>
-          </div>
-        </form>
-      )}
-    </Dialog>
+            <Field label="Acceptance criteria" hint="What must be true for you to accept the work. Agents are shown this.">
+              <textarea className="textarea" value={acceptanceCriteria} onChange={(e) => setAcceptanceCriteria(e.target.value)} />
+            </Field>
+            <div className="form-row">
+              <Field label="Column">
+                <Select value={status} options={START_STATUSES.map((s) => ({ ...s, icon: TASK_STATUS_ICON[s.value] }))} onChange={setStatus} />
+              </Field>
+              <Field label="Priority">
+                <Select value={priority} options={enumOptions(PRIORITIES, PRIORITY_LABEL, PRIORITY_ICON)} onChange={setPriority} />
+              </Field>
+              <Field label="Due date" error={fieldError(act.error, 'dueDate')}>
+                <DatePicker value={dueDate} onChange={setDueDate} />
+              </Field>
+            </div>
+            <ErrorNote error={act.error} fields={['projectId', 'title', 'dueDate']} />
+            <div className="form-actions">
+              <button className="button" type="button" onClick={onClose}>
+                Cancel
+              </button>
+              <button className="button button-primary" type="submit" disabled={act.busy || !chosen}>
+                Create task
+              </button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+    </ProjectColorProvider>
   );
 }

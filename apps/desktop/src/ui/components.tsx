@@ -8,7 +8,7 @@ import { Ticker } from './Ticker';
 import { playDialogExit } from './dialogExit';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL, SESSION_STATE_LABEL, dueLabel, reasonLabel, reasonTone } from './format';
 
-export function Dialog({ title, onClose, wide, children }: { title: ReactNode; onClose: () => void; wide?: boolean; children: ReactNode }) {
+export function Dialog({ title, onClose, wide, className, children }: { title: ReactNode; onClose: () => void; wide?: boolean; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -31,7 +31,7 @@ export function Dialog({ title, onClose, wide, children }: { title: ReactNode; o
   return (
     <dialog
       ref={ref}
-      className={wide ? 'dialog dialog-wide' : 'dialog'}
+      className={['dialog', wide ? 'dialog-wide' : null, className].filter(Boolean).join(' ')}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();

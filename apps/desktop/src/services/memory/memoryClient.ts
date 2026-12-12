@@ -61,9 +61,12 @@ import type {
   TaskStatus,
   ValueEntry,
   ValueSummary,
+  ProjectColor,
   Workspace,
+  WorkspaceIconName,
 } from '../../domain/types';
-import { CHANNELS, CONTEXT_CATEGORIES, DIFF_SOURCES, OTHER_WORK_KINDS, PRIORITIES, PROGRESS_METHODS, PROJECT_COLORS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES } from '../../domain/types';
+import { CHANNELS, CONTEXT_CATEGORIES, DIFF_SOURCES, OTHER_WORK_KINDS, PRIORITIES, PROGRESS_METHODS, PROJECT_COLORS, PROJECT_STATUSES, TASK_STATUSES, VALUE_CATEGORIES, WORKSPACE_ICON_NAMES } from '../../domain/types';
+import { defaultWorkspaceIcon } from './workspaceIcon';
 import { ProdometerError, type ProdometerClient, type ProjectInput, type TaskInput, type ValueEntryInput } from '../client';
 import {
   assessAttention,
@@ -169,13 +172,19 @@ interface WorkspaceData {
   reviewSubmittedAt: Record<Id, number>;
 }
 
+/** A workspace as saved: `icon` is the one chosen, or null while the name decides (see workspaceIcon.ts). */
+type StoredWorkspace = Omit<Workspace, 'icon' | 'color'> & { icon: WorkspaceIconName | null; color: ProjectColor | null };
+
 interface Registry {
-  workspaces: Workspace[];
+  workspaces: StoredWorkspace[];
   activeId: Id;
 }
 
 const REGISTRY_KEY = 'prodometer.registry.v1';
 const workspaceKey = (id: Id) => `prodometer.workspace.v1.${id}`;
+
+/** A stored workspace as the interface sees it: with the icon that is chosen or else suits its name. */
+const shown = (workspace: StoredWorkspace): Workspace => ({ ...workspace, icon: workspace.icon ?? defaultWorkspaceIcon(workspace.name) });
 
 const emptyWorkspace = (): WorkspaceData => ({
   projects: [], taskCounters: {}, repositories: [], milestones: [], tasks: [], checklist: [], comments: [], links: [],
@@ -329,12 +338,19 @@ export class MemoryClient implements ProdometerClient {
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as Registry;
-        if (Array.isArray(parsed.workspaces) && parsed.workspaces.some((w) => w.id === parsed.activeId)) return parsed;
+        if (Array.isArray(parsed.workspaces) && parsed.workspaces.some((w) => w.id === parsed.activeId)) {
+          // Workspaces saved before icons existed have none chosen, as after registry migration 0002.
+          for (const w of parsed.workspaces) {
+            if (!(WORKSPACE_ICON_NAMES as readonly string[]).includes(w.icon as string)) w.icon = null;
+            if (!(PROJECT_COLORS as readonly string[]).includes(w.color as string)) w.color = null;
+          }
+          return parsed;
+        }
       } catch {
         // Fall through and start fresh; the unreadable value is left in place under its key.
       }
     }
-    const first: Workspace = { id: this.newId(), name: 'Personal', createdAt: this.now(), archivedAt: null };
+    const first: StoredWorkspace = { id: this.newId(), name: 'Personal', icon: null, color: null, createdAt: this.now(), archivedAt: null };
     const registry = { workspaces: [first], activeId: first.id };
     this.store.setItem(REGISTRY_KEY, JSON.stringify(registry));
     return registry;
@@ -485,7 +501,7 @@ export class MemoryClient implements ProdometerClient {
   // ---- Workspaces ---------------------------------------------------------
 
   async listWorkspaces() {
-    return { workspaces: structuredClone(this.registry.workspaces), activeId: this.registry.activeId };
+    return { workspaces: this.registry.workspaces.map(shown), activeId: this.registry.activeId };
   }
 
   private checkWorkspaceName(name: string, exceptId?: Id): string {
@@ -498,13 +514,13 @@ export class MemoryClient implements ProdometerClient {
   }
 
   async createWorkspace(name: string): Promise<Workspace> {
-    const workspace: Workspace = { id: this.newId(), name: this.checkWorkspaceName(name), createdAt: this.now(), archivedAt: null };
+    const workspace: StoredWorkspace = { id: this.newId(), name: this.checkWorkspaceName(name), icon: null, color: null, createdAt: this.now(), archivedAt: null };
     this.registry.workspaces.push(workspace);
     this.saveRegistry();
-    return { ...workspace };
+    return shown(workspace);
   }
 
-  private workspace(id: Id): Workspace {
+  private workspace(id: Id): StoredWorkspace {
     return this.registry.workspaces.find((w) => w.id === id) ?? fail('not_found', 'Workspace not found.');
   }
 
@@ -512,7 +528,23 @@ export class MemoryClient implements ProdometerClient {
     const workspace = this.workspace(id);
     workspace.name = this.checkWorkspaceName(name, id);
     this.saveRegistry();
-    return { ...workspace };
+    return shown(workspace);
+  }
+
+  async setWorkspaceIcon(id: Id, icon: string): Promise<Workspace> {
+    const workspace = this.workspace(id);
+    if (!(WORKSPACE_ICON_NAMES as readonly string[]).includes(icon)) fail('invalid_input', `Unknown value "${icon}".`, 'icon');
+    workspace.icon = icon as WorkspaceIconName;
+    this.saveRegistry();
+    return shown(workspace);
+  }
+
+  async setWorkspaceColor(id: Id, color: string): Promise<Workspace> {
+    const workspace = this.workspace(id);
+    if (!(PROJECT_COLORS as readonly string[]).includes(color)) fail('invalid_input', `Unknown value "${color}".`, 'color');
+    workspace.color = color as ProjectColor;
+    this.saveRegistry();
+    return shown(workspace);
   }
 
   async archiveWorkspace(id: Id): Promise<void> {
@@ -521,6 +553,18 @@ export class MemoryClient implements ProdometerClient {
     if (others.length === 0) fail('invalid_state', 'The only workspace cannot be archived. Create another one first.');
     workspace.archivedAt = this.now();
     if (this.registry.activeId === id) this.registry.activeId = others[0]!.id;
+    this.saveRegistry();
+  }
+
+  async removeWorkspace(id: Id, confirmName: string): Promise<void> {
+    const workspace = this.workspace(id);
+    if (confirmName !== workspace.name) fail('invalid_input', 'Type the workspace name exactly to confirm removing it.', 'confirmName');
+    const others = this.registry.workspaces.filter((w) => w.id !== id && w.archivedAt === null);
+    if (others.length === 0) fail('invalid_state', 'The only workspace cannot be removed. Create another one first.');
+    this.registry.workspaces = this.registry.workspaces.filter((w) => w.id !== id);
+    if (this.registry.activeId === id) this.registry.activeId = others[0]!.id;
+    this.cache.delete(id);
+    this.store.removeItem(workspaceKey(id));
     this.saveRegistry();
   }
 

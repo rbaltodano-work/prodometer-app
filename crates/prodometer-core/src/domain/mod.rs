@@ -18,6 +18,7 @@ pub mod scope;
 pub mod search;
 pub mod task;
 pub mod value;
+pub mod workspace;
 
 pub use actor::{Actor, ActorKind, AgentAccess, AgentIdentity, ProjectScope};
 pub use date::Date;

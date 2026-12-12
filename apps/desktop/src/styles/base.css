@@ -17,6 +17,30 @@ body,
   margin: 0;
 }
 
+/* Keyboard scrolling (arrows, Page Up/Down, Space, Home, End) and jumps made in code glide
+ * rather than jump. The mouse wheel is smoothed by ui/smoothWheel.ts. */
+html,
+.sidebar,
+.main,
+.select-menu,
+.dialog-body,
+.search-body,
+.document-text {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  .sidebar,
+  .main,
+  .select-menu,
+  .dialog-body,
+  .search-body,
+  .document-text {
+    scroll-behavior: auto;
+  }
+}
+
 body {
   background: var(--bg);
   color: var(--text);
@@ -94,26 +118,30 @@ button {
   height: 100%;
 }
 
-/* The sidebar sits on the page colour; the content beside it is a set of cards. */
+/* The sidebar is dark in both themes (tokens.css gives it the dark tokens); the content
+ * beside it is a set of cards on the page colour. The body's text colour is set from the
+ * page's tokens, so the sidebar sets its own. */
 .sidebar {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   padding: var(--space-4) var(--space-3);
   background: var(--bg);
+  color: var(--text);
   overflow-y: auto;
 }
 
 .workspace-switch {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   width: 100%;
   height: 40px;
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
+  color: var(--text);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   text-align: left;
@@ -175,17 +203,34 @@ button {
  * Colours come from tokens; the glow is --folder-color at 25%, 48px down, 144px blur
  * (#84aefa gives the design's rgba(132, 174, 250, 0.25)). It is written here rather than
  * as a token so that an icon with its own --folder-color gets a glow to match.
- * Each part hinges on its bottom edge: rotate or scale `.folder-front` to open it. */
+ * Each part hinges on its bottom edge: rotate or scale `.folder-front` to open it.
+ *
+ * --folder-color is registered as a colour so it can be animated: when a folder is given a
+ * new colour, the icon eases --folder-color itself, and the back, the front and the glow
+ * all follow it together. The initial value is --project-color-blue's, written out because
+ * a registered initial value cannot use var(). */
+@property --folder-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #84aefa;
+}
+
 .folder-icon {
   filter: drop-shadow(0 48px 144px color-mix(in srgb, var(--folder-color) 25%, transparent));
+  transition: --folder-color var(--duration-folder-color) var(--ease);
 }
 
 .folder-icon .folder-back path {
   fill: var(--folder-color);
 }
 
+/* The sheet's edge: 1px of the folder's own colour at 10%, at any icon size (a stroke that
+ * does not scale with the viewBox), so the white sheet reads against a light folder. */
 .folder-icon .folder-sheet rect {
   fill: var(--folder-sheet-color);
+  stroke: color-mix(in srgb, var(--folder-color) 10%, transparent);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
 }
 
 .folder-icon .folder-front path {
@@ -480,6 +525,7 @@ button {
 }
 
 .reorder-overlay {
+  color: var(--text);
   cursor: grabbing;
 }
 
@@ -520,6 +566,157 @@ button {
 /* Pinned to the bottom of the sidebar, with open space above it: the Settings link. */
 .sidebar-foot {
   margin-top: auto;
+}
+
+/* A row's name in the sidebar (and in the copy carried while reordering it). One too long
+ * for its row trails off into the row's colour over its last --label-fade, instead of being
+ * cut or ending in "…". A mask, so it fades into whatever fill the row has (hover,
+ * selected). It takes the row's free width, so a shorter name ends before the fade starts
+ * and is untouched. Not in the compact top bar, whose links are only as wide as their names. */
+:is(.sidebar, .nav-overlay) .nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, black calc(100% - var(--label-fade)), transparent);
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+/* ---- Resizing and folding the sidebar (app/sidebarWidth.ts) -----------------
+ * --sidebar-width is registered as a length so it can ease: folding and unfolding take
+ * --duration-normal, and the pages move with the sidebar. While the edge is dragged
+ * (.sidebar-resizing) the width follows the pointer instead. */
+@property --sidebar-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 232px;
+}
+
+:root {
+  transition: --sidebar-width var(--duration-normal) var(--ease);
+}
+
+:root.sidebar-resizing {
+  transition: none;
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* The edge: a strip over the sidebar's right edge, fixed, so the sidebar's scrolling cannot
+ * move or clip it. Its line darkens under the pointer and takes the focus colour while it
+ * is dragged or focused. */
+.sidebar-handle {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-width) - var(--space-1));
+  z-index: 20;
+  width: var(--space-2);
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sidebar-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.sidebar-handle:hover::after {
+  background: var(--border-strong);
+}
+
+:root.sidebar-resizing .sidebar-handle::after,
+.sidebar-handle:focus-visible::after {
+  background: var(--accent);
+}
+
+/* Folded to its icons: the names fade, the search shortcut and the plus go, the projects
+ * under Projects are taken away (App.tsx), a count becomes a badge on its icon's corner, and
+ * each row's name shows beside it on hover or keyboard focus (.sidebar-tip). */
+.brand-name,
+.workspace-switch-chevron,
+.search-button-label,
+.search-button .kbd {
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.search-button,
+.workspace-switch {
+  overflow: hidden;
+}
+
+.brand-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sidebar-folded :is(.nav-label, .brand-name, .workspace-switch-chevron, .search-button-label, .search-button .kbd) {
+  opacity: 0;
+}
+
+.sidebar-folded .nav-add {
+  display: none;
+}
+
+.sidebar .nav-item {
+  position: relative;
+}
+
+.sidebar-folded .nav-item .count {
+  position: absolute;
+  top: 3px;
+  left: calc(var(--space-3) + var(--icon-size) - var(--space-2));
+  min-width: 16px;
+  margin: 0;
+  padding: 0 var(--space-1);
+  font-size: var(--status-dot-text-sm);
+  line-height: 16px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.sidebar-folded .nav-item:hover .count {
+  box-shadow: 0 0 0 2px var(--surface-hover);
+}
+
+.sidebar-folded .nav-item[aria-current="page"] .count {
+  box-shadow: 0 0 0 2px var(--surface-selected);
+}
+
+/* A row's name beside the folded sidebar: a small popover label that fades in sliding from
+ * the left once the pointer has rested a moment. */
+.sidebar-tip {
+  position: fixed;
+  z-index: 30;
+  padding: var(--space-1) 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  translate: calc(-1 * var(--space-1)) -50%;
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    translate var(--duration-fast) var(--ease);
+}
+
+.sidebar-tip-shown {
+  opacity: 1;
+  translate: 0 -50%;
+  transition-delay: var(--delay-tip);
 }
 
 .main {
@@ -660,7 +857,11 @@ button {
  * A segmented switch: a sunken pill track holding a few choices. The chosen one is a
  * raised neutral pill, never the accent. Used for the theme in Settings.
  */
+/* The chosen option sits on a capsule (ui/SegmentThumb.tsx) that slides from behind one
+ * option to behind the next when the choice changes. The options are drawn over it. */
 .segmented {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   gap: 2px;
   padding: 3px;
@@ -692,9 +893,23 @@ button {
 }
 
 .segment[aria-checked="true"] {
+  color: var(--text);
+}
+
+/* Placed and sized from script (inline width, height and transform). */
+.segment-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  border-radius: var(--radius-full);
   background: var(--surface);
   box-shadow: var(--shadow-control);
-  color: var(--text);
+  pointer-events: none;
+  transition:
+    transform var(--duration-normal) var(--ease),
+    width var(--duration-normal) var(--ease),
+    height var(--duration-normal) var(--ease);
 }
 
 .segment-icon {
@@ -1315,6 +1530,12 @@ button.row:active {
   white-space: pre;
   pointer-events: none;
   clip-path: inset(0 -1em);
+  /*
+   * clip-path only hides what slides out of the line; the sliding characters still count as
+   * overflow, so a scrolling parent (a menu, a dialog) would grow a scrollbar for the length of
+   * every roll. Clipping vertically removes them from the scrollable area as well.
+   */
+  overflow-y: clip;
 }
 
 .ticker-up {
@@ -1470,6 +1691,16 @@ dialog.leaving::backdrop {
     stroke var(--duration-theme) var(--ease) !important;
 }
 
+/* The theme switch's capsule slides to the new choice while the theme it chose fades in. */
+.theme-fade .segment-thumb {
+  transition:
+    transform var(--duration-normal) var(--ease),
+    width var(--duration-normal) var(--ease),
+    height var(--duration-normal) var(--ease),
+    background-color var(--duration-theme) var(--ease),
+    box-shadow var(--duration-theme) var(--ease) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1497,7 +1728,9 @@ dialog.leaving::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .sidebar {
+  .sidebar,
+  .sidebar-handle,
+  .sidebar-tip {
     display: none;
   }
 

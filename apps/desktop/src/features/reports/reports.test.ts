@@ -1,7 +1,7 @@
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import type { ProgressReport } from '../../domain/types';
-import { presetRange } from './presets';
+import { matchPreset, presetRange } from './presets';
 import { blockText, rangeLabel, reportBlocks, reportFileName, type Block } from './reportDocument';
 import { drawable, renderReportPdf, wrap } from './reportPdf';
 
@@ -72,6 +72,34 @@ describe('range presets', () => {
     expect(presetRange('all_time', '2026-12-10', '2026-03-14')).toEqual({ start: '2026-03-14', end: '2026-12-10' });
     expect(presetRange('all_time', '2026-12-10')).toEqual({ start: '2026-12-10', end: '2026-12-10' });
     expect(presetRange('all_time', '2026-12-10', '2027-01-01')).toEqual({ start: '2026-12-10', end: '2026-12-10' });
+  });
+});
+
+describe('matching picked dates to a range', () => {
+  // 2026-12-10 is a Thursday; the workspace was created on 2026-03-14.
+  const match = (start: string, end: string) => matchPreset({ start, end }, '2026-12-10', '2026-03-14');
+
+  it('names the range the days make up', () => {
+    expect(match('2026-12-10', '2026-12-10')).toBe('today');
+    expect(match('2026-12-06', '2026-12-10')).toBe('this_week');
+    expect(match('2026-11-29', '2026-12-05')).toBe('last_week');
+    expect(match('2026-12-01', '2026-12-10')).toBe('this_month');
+    expect(match('2026-11-01', '2026-11-30')).toBe('last_month');
+    expect(match('2026-03-14', '2026-12-10')).toBe('all_time');
+  });
+
+  it('falls back to dates chosen', () => {
+    expect(match('2026-12-09', '2026-12-09')).toBe('custom');
+    expect(match('2026-12-06', '2026-12-09')).toBe('custom');
+    expect(match('2026-11-01', '2026-11-29')).toBe('custom');
+    expect(match('2026-12-01', '2026-12-31')).toBe('custom');
+  });
+
+  it('prefers the earlier name when two agree', () => {
+    // On a Sunday, today alone is also this week.
+    expect(matchPreset({ start: '2026-12-06', end: '2026-12-06' }, '2026-12-06')).toBe('today');
+    // On the 1st, today alone is also this month.
+    expect(matchPreset({ start: '2026-12-01', end: '2026-12-01' }, '2026-12-01')).toBe('today');
   });
 });
 

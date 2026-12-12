@@ -10,9 +10,14 @@ describe('FolderIcon', () => {
     const svg = container.querySelector('svg');
     expect(svg?.classList.contains('folder-icon')).toBe(true);
     expect(svg?.classList.contains('extra')).toBe(true);
-    for (const part of ['folder-back', 'folder-sheet', 'folder-front']) {
+    for (const part of ['folder-back', 'folder-front']) {
       expect(svg?.querySelectorAll(`:scope > g.${part}`)).toHaveLength(1);
     }
+    // The sheet sits in a group that clips it to the folder, so the clip stays put as it moves.
+    const sheet = svg?.querySelectorAll('g.folder-sheet');
+    expect(sheet).toHaveLength(1);
+    const clip = sheet?.[0]?.parentElement?.getAttribute('clip-path')?.match(/^url\(#(.+)\)$/)?.[1];
+    expect(clip && svg?.querySelector(`clipPath#${clip}`)).toBeTruthy();
     // Colours come from CSS, not from attributes that would override it.
     expect(svg?.querySelector('[fill]:not(svg)')).toBeNull();
   });

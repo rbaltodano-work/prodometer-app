@@ -180,7 +180,16 @@ export interface ProdometerClient {
   listWorkspaces(): Promise<{ workspaces: Workspace[]; activeId: Id }>;
   createWorkspace(name: string): Promise<Workspace>;
   renameWorkspace(id: Id, name: string): Promise<Workspace>;
+  /** Chooses the workspace's icon; `icon` is one of `WORKSPACE_ICON_NAMES`. */
+  setWorkspaceIcon(id: Id, icon: string): Promise<Workspace>;
+  /** Chooses the colour the workspace's icon is drawn in; `color` is one of `PROJECT_COLORS`. */
+  setWorkspaceColor(id: Id, color: string): Promise<Workspace>;
   archiveWorkspace(id: Id): Promise<void>;
+  /**
+   * Deletes a workspace and everything in it for good. `confirmName` must be the workspace's
+   * name, typed exactly. The only open workspace cannot be removed.
+   */
+  removeWorkspace(id: Id, confirmName: string): Promise<void>;
   restoreWorkspace(id: Id): Promise<void>;
   switchWorkspace(id: Id): Promise<void>;
 

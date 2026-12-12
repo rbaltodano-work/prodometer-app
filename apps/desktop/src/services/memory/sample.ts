@@ -190,7 +190,7 @@ export async function loadSample(client: MemoryClient, clock: SampleClock): Prom
       await client.createProject({ name: 'Crew Board', key: 'CREW', status: 'maintenance', priority: 'low', description: 'Weekly crew scheduling', progressMethod: 'tasks' })
     ).project;
     await client.addRepository(crew.id, { name: 'crew-board', role: 'Application', localPath: 'C:/work/crew-board' });
-    for (const title of ['Weekly grid', 'Swap requests', 'Print view', 'Crew colours', 'Overtime flag']) {
+    for (const title of ['Weekly grid', 'Swap requests', 'Print view', 'Crew colors', 'Overtime flag']) {
       const task = await client.createTask({ projectId: crew.id, title });
       await client.moveTask(task.id, { status: 'done' });
     }

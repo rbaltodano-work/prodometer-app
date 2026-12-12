@@ -7,7 +7,8 @@
 //
 // The calendar is a menu card under the field, right edges lined up, above it when there
 // is more room there: the month between two steps, a row of weekdays, then six weeks. The chosen day is filled, today has a dot, days
-// of the months either side are faint, days outside `min`–`max` are faded.
+// of the months either side are faint but can be pointed at and picked without the page
+// turning (a range fills on into them), days outside `min`–`max` are faded.
 // Keyboard: arrows move a day or a week, Page Up and Page Down a month, Home and End go to
 // the week's ends, Enter or Space picks, Delete clears, Esc and Tab close. The value stays
 // an ISO date.
@@ -24,6 +25,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { projectColorVar } from "./FolderColorPicker";
+import { useProjectColor } from "./ProjectColor";
+import { RangeCount } from "./RangeCount";
 
 const YEARS_PER_PAGE = 12;
 
@@ -77,14 +81,9 @@ const monthTitle = (y: number, m: number) =>
     year: "numeric",
   });
 
-/** The same day `n` months on (the month's last day when it has fewer). */
-const byMonths = (d: number, n: number) => {
-  const p = parts(d);
-  return Math.min(
-    firstOfMonth(p.y, p.m + n) + p.date - 1,
-    firstOfMonth(p.y, p.m + n + 1) - 1,
-  );
-};
+/** Day `date` of a month (the month's last day when it has fewer). */
+const inMonth = (y: number, m: number, date: number) =>
+  Math.min(firstOfMonth(y, m) + date - 1, firstOfMonth(y, m + 1) - 1);
 
 interface DatePickerProps {
   /** An ISO date, or "" for none. */
@@ -217,6 +216,8 @@ function Calendar({
     openEnded?: boolean;
   };
 }) {
+  // Inside a project the calendar takes on the project's folder colour.
+  const projectColor = useProjectColor();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [host, setHost] = useState<Element | null>(null);
@@ -242,6 +243,9 @@ function Calendar({
 
   // The highlighted day (what Enter picks); the calendar shows its month.
   const [active, setActive] = useState(selected ?? today);
+  // The month on show (its first day) while the pointer is on a day of the month either side,
+  // so pointing there highlights that day without turning the page. null: `active`'s month.
+  const [page, setPage] = useState<number | null>(null);
   // The day the calendar shows as chosen. It runs ahead of `value` while the mark glides.
   const [marked, setMarked] = useState<number | null>(selected);
   const [gliding, setGliding] = useState(false);
@@ -250,8 +254,9 @@ function Calendar({
   // Pressing the month's title swaps the days for a page of years; `yearFocus` is the highlighted one.
   const [view, setView] = useState<"days" | "years">("days");
   const [yearFocus, setYearFocus] = useState(0);
-  const a = parts(active);
-  const start = firstOfMonth(a.y, a.m);
+  const start = page ?? firstOfMonth(parts(active).y, parts(active).m);
+  // The month on show.
+  const a = parts(start);
   const gridStart = start - parts(start).weekday;
   const weeks = Array.from({ length: 6 }, (_, w) =>
     Array.from({ length: 7 }, (_, i) => gridStart + w * 7 + i),
@@ -263,6 +268,7 @@ function Calendar({
     // Inside a modal <dialog> the calendar must live in the dialog, or it would sit under it.
     setHost(triggerRef.current?.closest("dialog") ?? document.body);
     setActive((range ? (rangeStart ?? rangeEnd) : selected) ?? clamp(today));
+    setPage(null);
     setMarked(selected);
     setAnchor(null);
     setGliding(false);
@@ -404,8 +410,21 @@ function Calendar({
 
   function pickYear(y: number) {
     if (yearOff(y)) return;
-    setActive(clamp(byMonths(active, (y - a.y) * 12)));
+    setActive(clamp(inMonth(y, a.m, parts(active).date)));
+    setPage(null);
     setView("days");
+  }
+
+  /** Turns the page by `n` months, keeping the highlighted day's date. */
+  function turnMonths(n: number) {
+    setActive(inMonth(a.y, a.m + n, parts(active).date));
+    setPage(null);
+  }
+
+  /** Moves the highlight from the keyboard; the page follows it into another month. */
+  function step(by: (d: number) => number) {
+    setActive(by);
+    setPage(null);
   }
 
   function onYearKey(event: KeyboardEvent) {
@@ -446,11 +465,11 @@ function Calendar({
     }
     let handled = true;
     if ((event.ctrlKey || event.metaKey) && key === "ArrowUp") showYears();
-    else if (key in steps) setActive((d) => d + (steps[key] ?? 0));
+    else if (key in steps) step((d) => d + (steps[key] ?? 0));
     else if (key === "PageUp" || key === "PageDown")
-      setActive((d) => byMonths(d, key === "PageUp" ? -1 : 1));
-    else if (key === "Home") setActive((d) => d - parts(d).weekday);
-    else if (key === "End") setActive((d) => d + 6 - parts(d).weekday);
+      turnMonths(key === "PageUp" ? -1 : 1);
+    else if (key === "Home") step((d) => d - parts(d).weekday);
+    else if (key === "End") step((d) => d + 6 - parts(d).weekday);
     else if (key === "Enter" || key === " ") pick(active);
     // Esc first lets go of a start that was set, then closes.
     else if (key === "Escape") (anchor !== null ? setAnchor(null) : close());
@@ -536,7 +555,7 @@ function Calendar({
   const pageBy = (n: number) =>
     years
       ? setYearFocus((y) => y + n * YEARS_PER_PAGE)
-      : setActive((d) => byMonths(d, n));
+      : turnMonths(n);
   const dayId = (d: number) => `${id}-d${d}`;
 
   // Range mode: each week has a band behind its days, grown and pulled back by its width.
@@ -626,9 +645,15 @@ function Calendar({
                 "date-menu",
                 leaving && "leaving",
                 gliding && "gliding",
+                projectColor && "tinted",
               ]
                 .filter(Boolean)
                 .join(" ")}
+              style={
+                projectColor
+                  ? ({ "--tint": projectColorVar(projectColor) } as CSSProperties)
+                  : undefined
+              }
               role="dialog"
               aria-label={
                 ariaLabel ? `${ariaLabel}: choose a date` : "Choose a date"
@@ -810,12 +835,17 @@ function Calendar({
                             aria-disabled={off(d) || undefined}
                             aria-label={inWords(d)}
                             className={cls}
-                            // Pointing at a day of the month either side does not turn the page.
-                            onPointerEnter={() =>
-                              !off(d) && p.m === a.m && setActive(d)
-                            }
+                            // A day of the month either side can be pointed at and picked
+                            // (a range fills on into it); the page stays where it is.
+                            onPointerEnter={() => {
+                              if (off(d)) return;
+                              setPage(start);
+                              setActive(d);
+                            }}
                             onPointerDown={(event) => {
-                              if (event.button === 0 && grab(d)) {
+                              if (event.button !== 0) return;
+                              setPage(start);
+                              if (grab(d)) {
                                 pressed.current = d;
                                 pressClick.current = true;
                               }
@@ -834,10 +864,14 @@ function Calendar({
               )}
               {range && !years ? (
                 <div className="date-menu-foot">
-                  <span className="date-range-hint" role="status">
-                    {anchor === null
-                      ? "Choose the first day"
-                      : "Choose the last day"}
+                  {/* How long the range is: the chosen one, or the one being picked. A range
+                      open at one end has no length. */}
+                  <span className="date-range-count" role="status">
+                    {span && (anchor !== null || (rangeStart !== null && rangeEnd !== null))
+                      ? (
+                        <RangeCount first={span[0]} last={span[1]} />
+                      )
+                      : null}
                   </span>
                   {range.openEnded && anchor !== null ? (
                     <>
@@ -864,19 +898,6 @@ function Calendar({
                         No start date
                       </button>
                     </>
-                  ) : null}
-                  {hasRange && anchor === null ? (
-                    <button
-                      type="button"
-                      className="button button-quiet button-small"
-                      tabIndex={-1}
-                      onClick={() => {
-                        close();
-                        clear();
-                      }}
-                    >
-                      Clear
-                    </button>
                   ) : null}
                 </div>
               ) : selected !== null && !years ? (

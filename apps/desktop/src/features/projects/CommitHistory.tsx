@@ -10,7 +10,8 @@
 // When the history first appears the graph draws itself from the oldest commit up to the
 // newest, one row after another (styles under "Commit history" in app.css).
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { RepositoryCommit } from '../../domain/types';
 import { formatDateTime, plural, timeAgo } from '../../ui/format';
 import { layoutGraph, type GraphRow } from '../../ui/commitGraph';
@@ -29,6 +30,11 @@ const FIRST_SHOWN = 12;
  * lets the card slide on to the next commit instead of closing and opening again.
  */
 const CLOSE_DELAY_MILLIS = 300;
+/** Between the graph and the card, and between the card and the window's edge, in pixels. */
+const CARD_GAP = 12;
+const EDGE_MARGIN = 8;
+/** How long after the last scroll the card goes back to sliding between commits. */
+const SCROLL_SETTLE_MILLIS = 120;
 
 const x = (lane: number) => LANE / 2 + lane * LANE;
 
@@ -91,10 +97,11 @@ function changedText(commit: RepositoryCommit): string {
   return commit.filesChanged === 0 ? 'No files changed' : `${plural(commit.filesChanged, 'file')} changed`;
 }
 
-function CommitCard({ commit, row, above, leaving, onLeft }: { commit: RepositoryCommit; row: number; above: boolean; leaving: boolean; onLeft: () => void }) {
-  const className = ['commit-card', above ? 'commit-card-above' : '', leaving ? 'commit-card-leaving' : ''].filter(Boolean).join(' ');
+function CommitCard({ commit, row, leaving, cardRef, onLeft }: { commit: RepositoryCommit; row: number; leaving: boolean; cardRef: RefObject<HTMLDivElement | null>; onLeft: () => void }) {
+  const className = ['commit-card', leaving ? 'commit-card-leaving' : ''].filter(Boolean).join(' ');
   return (
     <div
+      ref={cardRef}
       className={className}
       style={{ '--commit-row': row } as CSSProperties}
       aria-hidden="true"
@@ -137,9 +144,59 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
   /** The commit the card shows: the open one, or the last one while the card settles out. */
   const [carded, setCarded] = useState<number | null>(null);
   const closing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<(HTMLLIElement | null)[]>([]);
   const visible = commits.slice(0, shown);
 
   useEffect(() => () => clearTimeout(closing.current), []);
+
+  // The card lives outside this component's box (see the portal below), so it is placed
+  // from where the commit's row is on screen: beside the graph, under the row, or above it
+  // when there is more room there, and always kept inside the window.
+  const place = useCallback(() => {
+    const card = cardRef.current;
+    const row = carded === null ? null : rowRefs.current[carded];
+    if (!card || !row) return;
+    const rowBox = row.getBoundingClientRect();
+    const graphBox = row.querySelector('.commit-graph-hit')?.getBoundingClientRect() ?? rowBox;
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    const below = window.innerHeight - rowBox.bottom - EDGE_MARGIN;
+    const above = rowBox.top - EDGE_MARGIN;
+    const up = height > below && above > below;
+    const top = Math.max(EDGE_MARGIN, Math.min(up ? rowBox.top - height : rowBox.bottom, window.innerHeight - height - EDGE_MARGIN));
+    const left = Math.max(EDGE_MARGIN, Math.min(graphBox.right + CARD_GAP, window.innerWidth - width - EDGE_MARGIN));
+    card.dataset.side = up ? 'above' : 'below';
+    card.style.top = `${top}px`;
+    card.style.left = `${left}px`;
+  }, [carded]);
+
+  // Before paint, so the card never shows at its unplaced position.
+  useLayoutEffect(() => {
+    place();
+  }, [place, shown]);
+
+  // Scrolling the list (or anything around it) moves the row under the card, so the card
+  // follows at once rather than sliding after it.
+  useEffect(() => {
+    if (carded === null) return;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => {
+      const card = cardRef.current;
+      if (card) card.style.transition = 'none';
+      place();
+      clearTimeout(settle);
+      settle = setTimeout(() => cardRef.current?.style.removeProperty('transition'), SCROLL_SETTLE_MILLIS);
+    };
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+    return () => {
+      clearTimeout(settle);
+      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+    };
+  }, [carded, place]);
 
   // Under reduce motion the fade takes no time, and a transition that takes no time never
   // ends with an event, so the card is removed at once.
@@ -165,7 +222,7 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
   return (
     <div className="commit-history" style={{ '--commit-lanes': graph.width } as CSSProperties}>
       {/* The card and the drawing are this component's own motion; layout motion stays out. */}
-      <div className="commit-history-rows" data-layout="none">
+      <div className="commit-history-rows" data-layout="none" ref={rowsRef}>
         <ol className="commit-rows" aria-label={label}>
           {visible.map((commit, i) => {
             const row = graph.rows[i]!;
@@ -173,6 +230,9 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
             return (
               <li
                 key={commit.hash}
+                ref={(element) => {
+                  rowRefs.current[i] = element;
+                }}
                 className={classes}
                 // The oldest row shown draws first, the newest last.
                 style={{ '--draw-step': visible.length - 1 - i } as CSSProperties}
@@ -194,10 +254,14 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
             );
           })}
         </ol>
-        {/* Near the bottom of a long list the card opens upwards, so it stays inside the list. */}
-        {cardCommit && carded !== null ? (
-          <CommitCard commit={cardCommit} row={carded} above={carded >= visible.length - 3 && carded >= 3} leaving={leaving} onLeft={() => setCarded(null)} />
-        ) : null}
+        {/*
+          The card is drawn on the page itself, not inside the list, so a scrolling or
+          clipping parent can neither cut it off nor grow scroll bars to reach it. Inside a
+          modal dialog it stays in the dialog, or it would sit under it.
+        */}
+        {cardCommit && carded !== null
+          ? createPortal(<CommitCard commit={cardCommit} row={carded} leaving={leaving} cardRef={cardRef} onLeft={() => setCarded(null)} />, rowsRef.current?.closest('dialog') ?? document.body)
+          : null}
       </div>
       {limit === undefined && commits.length > shown ? (
         <button className="button button-quiet button-small commit-more" type="button" onClick={() => setShown(commits.length)}>

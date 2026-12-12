@@ -447,7 +447,7 @@ describe('folder colour', () => {
     const main = within(screen.getByRole('main'));
     const link = await main.findByRole('link', { name: 'Parcel Atlas' });
     expect(link.getAttribute('href')).toContain(`/projects/${project.id}`);
-    const folder = main.getByRole('combobox', { name: 'Folder colour for Parcel Atlas' });
+    const folder = main.getByRole('combobox', { name: 'Folder color for Parcel Atlas' });
     expect(link.contains(folder)).toBe(false);
 
     await user.click(folder);
@@ -464,7 +464,7 @@ describe('folder colour', () => {
     const { client, project } = await withProject();
     renderApp(client, `#/projects/${project.id}`);
 
-    const folder = await screen.findByRole('combobox', { name: 'Folder colour for Parcel Atlas' });
+    const folder = await screen.findByRole('combobox', { name: 'Folder color for Parcel Atlas' });
     folder.focus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('option', { name: 'Blue' }).getAttribute('aria-selected')).toBe('true');
@@ -472,6 +472,33 @@ describe('folder colour', () => {
 
     await waitFor(async () => expect((await client.getProject(project.id)).project.color).toBe('green'));
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('starts a new project on a random colour no project has, and picks another from the folder in the dialog', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject(); // Parcel Atlas is blue
+    await client.createProject({ name: 'Grid Survey', key: 'GRID', color: 'teal' });
+    renderApp(client, '#/projects');
+    // The dialog reads the same project list as the sidebar, so once the sidebar shows both
+    // projects the dialog has them from the start.
+    await within(screen.getByRole('navigation', { name: 'Primary' })).findByText('Grid Survey');
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'New project' }));
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'New project' }));
+    const folder = dialog.getByRole('combobox', { name: 'Folder color for the new project' });
+    // A colour neither project has, which holds still while the name is typed.
+    const first = folder.textContent;
+    expect(['Blue', 'Teal']).not.toContain(first);
+    await user.type(dialog.getByLabelText('Name'), 'Route Planner');
+    expect(dialog.getByRole('combobox', { name: 'Folder color for Route Planner' }).textContent).toBe(first);
+
+    await user.click(dialog.getByRole('combobox', { name: 'Folder color for Route Planner' }));
+    await user.click(screen.getByRole('option', { name: 'Orange' }));
+    await user.click(dialog.getByRole('button', { name: 'Create project' }));
+
+    await screen.findByRole('heading', { name: 'Route Planner' });
+    const created = (await client.listProjects()).find((p) => p.project.name === 'Route Planner');
+    expect(created?.project.color).toBe('orange');
   });
 });
 
@@ -520,7 +547,7 @@ describe('workspaces', () => {
     // The project's card: its name is the link, and its counts are on the card.
     const link = await within(screen.getByRole('main')).findByRole('link', { name: 'Parcel Atlas' });
     expect(link.closest('.project-card')?.textContent).toContain('Open');
-    // Workspaces are switched in Settings; the sidebar has no switcher.
+    // Workspaces are changed from the menu on the logo, and managed in Settings.
     await user.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Settings' }));
     const other = (await screen.findByText('Personal projects')).closest('li');
     if (!other) throw new Error('expected a row for the other workspace');
@@ -528,6 +555,128 @@ describe('workspaces', () => {
 
     await screen.findByText('This workspace has no projects yet');
     expect(screen.queryByText('Parcel Atlas')).toBeNull();
+  });
+
+  it('changes workspace from the menu on the logo', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    await client.createWorkspace('Personal projects');
+    const archived = await client.createWorkspace('Old things');
+    await client.archiveWorkspace(archived.id);
+    renderApp(client, '#/projects');
+    await within(screen.getByRole('main')).findByRole('link', { name: 'Parcel Atlas' });
+
+    const brand = screen.getByRole('button', { name: 'Prodometer' });
+    expect(brand.getAttribute('aria-haspopup')).toBe('menu');
+    expect(brand.getAttribute('aria-expanded')).toBe('false');
+    expect(brand.querySelector('svg.workspace-switch-chevron')).not.toBeNull();
+
+    await user.click(brand);
+    const menu = await screen.findByRole('menu', { name: 'Workspaces' });
+    expect(brand.getAttribute('aria-expanded')).toBe('true');
+    // The open workspace is checked; an archived one is not offered.
+    const choices = within(menu).getAllByRole('menuitemradio');
+    expect(choices.map((c) => [c.textContent, c.getAttribute('aria-checked')])).toEqual([
+      ['Personal', 'true'],
+      ['Personal projects', 'false'],
+    ]);
+
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Personal projects' }));
+    await screen.findByText('This workspace has no projects yet');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByText('Parcel Atlas')).toBeNull();
+
+    // Escape closes it, and the menu leads to Settings.
+    await user.click(brand);
+    await screen.findByRole('menu', { name: 'Workspaces' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await user.click(brand);
+    await user.click(await screen.findByRole('menuitem', { name: 'Manage workspaces' }));
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  });
+
+  it('shows an icon beside each workspace name that suits it, and changes it from a popup', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    const other = await client.createWorkspace('Work');
+    renderApp(client, '#/settings');
+
+    // "Personal" and "Work" are common names, so each starts with a fitting icon.
+    const personal = await screen.findByRole('combobox', { name: 'Icon for Personal' });
+    const work = screen.getByRole('combobox', { name: 'Icon for Work' });
+    expect(personal.textContent).toBe('Person');
+    expect(work.textContent).toBe('Briefcase');
+    expect(personal.closest('li')?.textContent).toContain('Personal');
+
+    await user.click(work);
+    const card = await screen.findByRole('listbox', { name: 'Workspace icon and color' });
+    // Twenty icons, and under them a dot for each folder colour.
+    expect(within(within(card).getByRole('group', { name: 'Icon' })).getAllByRole('option')).toHaveLength(20);
+    const dots = within(within(card).getByRole('group', { name: 'Color' })).getAllByRole('option');
+    expect(dots.map((d) => d.getAttribute('aria-label'))).toEqual(['Blue', 'Teal', 'Green', 'Yellow', 'Orange', 'Red', 'Pink', 'Purple', 'Grey']);
+    expect(dots.some((d) => d.getAttribute('aria-selected') === 'true')).toBe(false);
+    expect(within(card).getByRole('option', { name: 'Briefcase' }).getAttribute('aria-selected')).toBe('true');
+
+    // The card stays open, so an icon and a colour can both be chosen.
+    const stored = async () => (await client.listWorkspaces()).workspaces.find((w) => w.id === other.id);
+    await user.click(within(card).getByRole('option', { name: 'Rocket' }));
+    await waitFor(async () => expect((await stored())?.icon).toBe('rocket'));
+    await user.click(within(card).getByRole('option', { name: 'Teal' }));
+    await waitFor(async () => expect((await stored())?.color).toBe('teal'));
+    await waitFor(() => expect(within(card).getByRole('option', { name: 'Teal' }).getAttribute('aria-selected')).toBe('true'));
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+    // The icon is drawn in the colour, and the button says so.
+    const button = screen.getByRole('combobox', { name: 'Icon for Work' });
+    expect(button.textContent).toBe('Rocket, teal');
+    expect(button.style.color).toBe('var(--project-color-teal)');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    // By keyboard: open, move a row down, pick; then down to the dots and across.
+    button.focus();
+    await user.keyboard('{Enter}{ArrowDown}{Enter}');
+    await waitFor(async () => expect((await stored())?.icon).toBe('camera'));
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowRight}{ArrowRight}{Enter}');
+    await waitFor(async () => expect((await stored())?.color).toBe('green'));
+    await user.keyboard('{Escape}');
+
+    // The logo menu shows the same icons.
+    await user.click(screen.getByRole('button', { name: 'Prodometer' }));
+    const menu = await screen.findByRole('menu', { name: 'Workspaces' });
+    const glyph = within(menu).getByRole('menuitemradio', { name: 'Work' }).querySelector<SVGElement>('svg.select-option-icon');
+    expect(glyph?.style.color).toBe('var(--project-color-green)');
+    // A workspace with no colour chosen is drawn in the menu's usual icon colour.
+    expect(within(menu).getByRole('menuitemradio', { name: 'Personal' }).querySelector<SVGElement>('svg.select-option-icon')?.style.color).toBe('');
+  });
+
+  it('removes a workspace in Settings only after its name is typed', async () => {
+    const user = userEvent.setup();
+    const { client } = await withProject();
+    const other = await client.createWorkspace('Personal projects');
+    renderApp(client, '#/settings');
+
+    const row = async (name: string) => {
+      const li = (await screen.findByText(name)).closest('li');
+      if (!li) throw new Error(`expected a row for ${name}`);
+      return li;
+    };
+    await user.click(within(await row('Personal projects')).getByRole('button', { name: 'Remove' }));
+    const confirm = screen.getByRole('button', { name: 'Remove workspace' });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+
+    await user.type(screen.getByRole('textbox', { name: /type the workspace name/ }), 'personal');
+    await user.click(confirm);
+    await screen.findByText('Type the workspace name exactly to confirm removing it.');
+    expect((await client.listWorkspaces()).workspaces).toHaveLength(2);
+
+    await user.clear(screen.getByRole('textbox', { name: /type the workspace name/ }));
+    await user.type(screen.getByRole('textbox', { name: /type the workspace name/ }), 'Personal projects');
+    await user.click(screen.getByRole('button', { name: 'Remove workspace' }));
+    await waitFor(() => expect(screen.queryByText('Personal projects')).toBeNull());
+    expect((await client.listWorkspaces()).workspaces.map((w) => w.id)).not.toContain(other.id);
+    // With one workspace left it cannot be removed.
+    expect(within(await row('Personal')).queryByRole('button', { name: 'Remove' })).toBeNull();
   });
 });
 

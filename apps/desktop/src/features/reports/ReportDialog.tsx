@@ -12,21 +12,26 @@ import { DateRangePicker } from '../../ui/DatePicker';
 import { Dialog, ErrorNote, Field, fieldError } from '../../ui/components';
 import { downloadFile } from '../../ui/download';
 import { Select } from '../../ui/Select';
-import { RANGE_PRESETS, RANGE_PRESET_LABEL, presetRange, type RangePreset } from './presets';
+import { RANGE_PRESETS, RANGE_PRESET_LABEL, matchPreset, presetRange, type RangePreset } from './presets';
 import { rangeLabel, reportBlocks, reportFileName } from './reportDocument';
 import { renderReportPdf } from './reportPdf';
 
 type Scope = 'project' | 'all';
 
-export function ReportDialog({ project, onClose }: { project: { id: Id; name: string; key: string }; onClose: () => void }) {
+export function ReportDialog({ project, initialPreset = 'this_week', onClose }: {
+  project: { id: Id; name: string; key: string };
+  /** The range the dialog opens on, such as the period the Report card shows. */
+  initialPreset?: Exclude<RangePreset, 'custom'>;
+  onClose: () => void;
+}) {
   const act = useAct();
   const [zone] = useTimeZone();
   const today = dateIn(Date.now(), zone);
   const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
   const active = workspaces.data?.workspaces.find((w) => w.id === workspaces.data?.activeId);
   const firstDay = active ? dateIn(active.createdAt, zone) : today;
-  const [preset, setPreset] = useState<RangePreset>('this_week');
-  const [custom, setCustom] = useState(() => presetRange('this_week', today));
+  const [preset, setPreset] = useState<RangePreset>(initialPreset);
+  const [custom, setCustom] = useState(() => presetRange(initialPreset, today));
   // A ready-made range is worked out on every render, so All time fills in once the
   // workspace has loaded and Today stays today.
   const range = preset === 'custom' ? custom : presetRange(preset, today, firstDay);
@@ -38,10 +43,12 @@ export function ReportDialog({ project, onClose }: { project: { id: Id; name: st
     setPreset(next);
   }
 
+  /** Dates picked in the calendar select the range they make up, if it has a name. */
   function chooseDates(next: { start: string; end: string }) {
-    setPreset('custom');
+    setPreset(matchPreset(next, today, firstDay));
     setCustom(next);
   }
+
 
   function submit(event: FormEvent) {
     event.preventDefault();

@@ -32,6 +32,11 @@ pub type Timestamp = i64;
 pub struct Workspace {
     pub id: Id,
     pub name: String,
+    /// One of `domain::workspace::WORKSPACE_ICONS`: the one chosen, or else the one that
+    /// suits the name.
+    pub icon: String,
+    /// The colour the icon is drawn in, if one has been chosen.
+    pub color: Option<ProjectColor>,
     pub created_at: Timestamp,
     pub archived_at: Option<Timestamp>,
 }

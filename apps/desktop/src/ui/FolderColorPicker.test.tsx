@@ -22,7 +22,7 @@ function Harness({ onChange, onOuterClick }: { onChange?: (color: ProjectColor) 
   );
 }
 
-const folder = () => screen.getByRole('combobox', { name: 'Folder colour for Parcel Atlas' });
+const folder = () => screen.getByRole('combobox', { name: 'Folder color for Parcel Atlas' });
 
 afterEach(cleanup);
 

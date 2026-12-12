@@ -11,6 +11,7 @@ import { DatePicker } from '../../ui/DatePicker';
 import { Ticker } from '../../ui/Ticker';
 import { LinkedText } from '../../ui/LinkedText';
 import { linesLabel } from '../../ui/diffRows';
+import { ProjectColorProvider } from '../../ui/ProjectColor';
 import { TaskChanges } from './TaskChanges';
 import type { PullRequestStatus, TaskLink } from '../../domain/types';
 
@@ -38,7 +39,17 @@ export function TaskDialog({ taskId, onClose }: { taskId: string; onClose: () =>
   );
 }
 
+/** The task's page, with the calendars in it in its project's colour. */
 function TaskBody({ task, onClose }: { task: TaskDetail; onClose: () => void }) {
+  const project = useLoad(['project', task.projectId], (c) => c.getProject(task.projectId));
+  return (
+    <ProjectColorProvider color={project.data?.project.color}>
+      <TaskBodyContent task={task} onClose={onClose} />
+    </ProjectColorProvider>
+  );
+}
+
+function TaskBodyContent({ task, onClose }: { task: TaskDetail; onClose: () => void }) {
   const act = useAct();
   const project = useLoad(['project', task.projectId], (c) => c.getProject(task.projectId));
   const [editing, setEditing] = useState(false);

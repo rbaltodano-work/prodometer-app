@@ -14,9 +14,20 @@ export type ActorKind = 'human' | 'agent' | 'integration' | 'system';
 
 // ---- Workspaces -----------------------------------------------------------
 
+/** The icons a workspace can have, in the picker's order. Keep it in step with `WORKSPACE_ICONS` in prodometer-core (and the registry's CHECK). */
+export const WORKSPACE_ICON_NAMES = [
+  'briefcase', 'building', 'home', 'user', 'users', 'laptop', 'code', 'wrench', 'rocket', 'flask',
+  'book', 'school', 'palette', 'camera', 'heart', 'star', 'leaf', 'globe', 'cart', 'plane',
+] as const;
+export type WorkspaceIconName = (typeof WORKSPACE_ICON_NAMES)[number];
+export const DEFAULT_WORKSPACE_ICON: WorkspaceIconName = 'briefcase';
+
 export interface Workspace {
   id: Id;
   name: string;
+  icon: WorkspaceIconName;
+  /** The colour the icon is drawn in (a folder colour); null draws it in the text colour. */
+  color: ProjectColor | null;
   createdAt: Timestamp;
   archivedAt: Timestamp | null;
 }

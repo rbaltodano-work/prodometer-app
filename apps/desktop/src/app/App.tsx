@@ -17,12 +17,14 @@ import { EmptyPage } from '../ui/components';
 import { useLoad } from './client';
 import { href, hrefWithQuery, navigate, parseRoute, setQuery, useRoute, type Route } from './router';
 import { createShortcutReader, isTyping, keyLabel, type ShortcutAction } from './shortcuts';
-import { Logo } from '../ui/Logo';
+import { WorkspaceMenu } from './WorkspaceMenu';
 import { useFold } from '../ui/useFold';
+import { installSmoothWheel } from '../ui/smoothWheel';
 import { Ticker } from '../ui/Ticker';
 import { StatusDots, projectStatusDots } from '../ui/StatusDots';
 import { ReorderList, type ReorderHandle } from '../ui/ReorderList';
 import { arrange, useSidebarOrder } from './sidebarOrder';
+import { FOLDED, useSidebarWidth } from './sidebarWidth';
 
 const NAV: Array<{ label: string; path: string; segment: string; icon: LucideIcon }> = [
   { label: 'Overview', path: '/', segment: '', icon: LayoutDashboard },
@@ -68,12 +70,15 @@ export function App() {
   const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
   const [order, saveOrder] = useSidebarOrder(workspaces.data?.activeId);
   const projectsFold = useFold<HTMLUListElement>();
+  const { folded, handleProps } = useSidebarWidth();
+  const tip = useSidebarTip(folded);
   const [overlay, setOverlay] = useState<'search' | 'help' | null>(null);
   useShortcuts((action) => {
     if (action.kind === 'search' || action.kind === 'help') setOverlay(action.kind);
     else if (action.kind === 'go') navigate(action.path);
     else setQuery(parseRoute(window.location.hash), { new: action.what });
   });
+  useEffect(installSmoothWheel, []);
 
   const openCount = inbox.data?.length ?? 0;
   const current = route.segments[0] ?? '';
@@ -83,9 +88,16 @@ export function App() {
   const creating = route.query.get('new');
 
   const link = (item: (typeof NAV)[number], handle?: ReorderHandle) => (
-    <a key={item.path} className="nav-item" href={href(item.path)} aria-current={current === item.segment && !onProjectPage ? 'page' : undefined} {...handle}>
+    <a
+      key={item.path}
+      className="nav-item"
+      href={href(item.path)}
+      aria-current={current === item.segment && !onProjectPage ? 'page' : undefined}
+      data-tip={item.segment === 'inbox' && openCount > 0 ? `${item.label} · ${openCount} open` : item.label}
+      {...handle}
+    >
       <item.icon className="nav-icon" aria-hidden="true" />
-      {item.label}
+      <span className="nav-label">{item.label}</span>
       {item.segment === 'inbox' && openCount > 0 ? (
         <span className="count count-attention" aria-label={`${openCount} open ${openCount === 1 ? 'item' : 'items'}`}>
           <Ticker value={openCount} />
@@ -130,15 +142,13 @@ export function App() {
       itemProps={(_, index) => ({ style: { '--i': index } as CSSProperties })}
       renderItem={(summary, handle) => (
         <a className="nav-item" href={href(`/projects/${summary.project.id}`)} aria-current={onProjectPage === summary.project.id ? 'page' : undefined} {...handle}>
-          <span className="row-title" style={{ fontWeight: 'inherit' }}>
-            {summary.project.name}
-          </span>
+          <span className="nav-label">{summary.project.name}</span>
           <StatusDots dots={projectStatusDots(summary)} />
         </a>
       )}
       renderOverlay={(summary) => (
         <span className="nav-item nav-overlay">
-          <span className="row-title">{summary.project.name}</span>
+          <span className="nav-label">{summary.project.name}</span>
           <StatusDots dots={projectStatusDots(summary)} />
         </span>
       )}
@@ -155,13 +165,20 @@ export function App() {
   return (
     <div className="shell">
       <div className="app">
-        <nav className="sidebar" aria-label="Primary">
+        <nav
+          className={folded ? 'sidebar sidebar-folded' : 'sidebar'}
+          aria-label="Primary"
+          onPointerOver={(event) => tip.show(event.target)}
+          onPointerLeave={tip.hide}
+          onFocus={(event) => tip.show(event.target)}
+          onBlur={tip.hide}
+          onScroll={tip.hide}
+        >
           <div className="brand">
-            <Logo className="brand-mark" />
-            <span className="brand-name">Prodometer</span>
+            <WorkspaceMenu />
           </div>
 
-          <button type="button" className="search-button" onClick={() => setOverlay('search')}>
+          <button type="button" className="search-button" onClick={() => setOverlay('search')} data-tip={`Search · ${keyLabel('Mod')} K`}>
             <Search className="nav-icon" aria-hidden="true" />
             <span className="search-button-label">Search</span>
             <kbd className="kbd" aria-hidden="true">
@@ -187,16 +204,18 @@ export function App() {
                       aria-controls="nav-projects"
                       aria-current={onProjectsPage ? 'page' : undefined}
                       onClick={pressProjects}
+                      data-tip={item.label}
                       {...handle}
                     >
                       <item.icon className="nav-icon" aria-hidden="true" />
-                      {item.label}
+                      <span className="nav-label">{item.label}</span>
                     </button>
                     <button type="button" className="nav-add" aria-label="New project" title="New project" onClick={() => setQuery(route, { new: 'project' })}>
                       <Plus aria-hidden="true" />
                     </button>
                   </div>
-                  {projectsFold.shown ? projectList : null}
+                  {/* Folded to its icons, the sidebar has no room for the projects. */}
+                  {projectsFold.shown && !folded ? projectList : null}
                 </>
               ) : (
                 link(item, handle)
@@ -205,7 +224,7 @@ export function App() {
             renderOverlay={(item) => (
               <span className="nav-item nav-overlay">
                 <item.icon className="nav-icon" aria-hidden="true" />
-                {item.label}
+                <span className="nav-label">{item.label}</span>
               </span>
             )}
           />
@@ -216,6 +235,14 @@ export function App() {
             </ul>
           ) : null}
         </nav>
+        {/* The sidebar's right edge: drag it to resize or fold the sidebar (sidebarWidth.ts).
+            Outside the sidebar, so its scrolling cannot move or clip it. */}
+        <div className="sidebar-handle" {...handleProps} />
+        {/* Folded, the name of the row under the pointer or the keyboard, beside its icon.
+            Fixed, so the sidebar's overflow cannot clip it. */}
+        <span className={tip.at ? 'sidebar-tip sidebar-tip-shown' : 'sidebar-tip'} style={{ top: tip.at?.y ?? 0, left: FOLDED + TIP_GAP }} aria-hidden="true">
+          {tip.at?.text}
+        </span>
 
         <main className="main">
           <nav className="topnav" aria-label="Primary, compact">
@@ -246,6 +273,28 @@ export function App() {
       {overlay === 'help' ? <ShortcutsDialog onClose={() => setOverlay(null)} /> : null}
     </div>
   );
+}
+
+/** Between the folded sidebar's edge and a row's name beside it. */
+const TIP_GAP = 8;
+
+/**
+ * While the sidebar is folded, the name of the row under the pointer or the keyboard (its
+ * data-tip) and where to show it. Each row's name is still its link's or button's own text,
+ * for screen readers; this is only the picture of it.
+ */
+function useSidebarTip(folded: boolean) {
+  const [at, setAt] = useState<{ text: string; y: number } | null>(null);
+  useEffect(() => {
+    if (!folded) setAt(null);
+  }, [folded]);
+  const show = (target: EventTarget) => {
+    const row = target instanceof Element ? target.closest<HTMLElement>('[data-tip]') : null;
+    if (!folded || !row) return setAt(null);
+    const box = row.getBoundingClientRect();
+    setAt({ text: row.dataset.tip ?? '', y: box.top + box.height / 2 });
+  };
+  return { at, show, hide: () => setAt(null) };
 }
 
 /** Listens for the window's keyboard shortcuts (app/shortcuts.ts) and hands each one to `onAction`. */

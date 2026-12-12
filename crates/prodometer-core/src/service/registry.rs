@@ -10,6 +10,8 @@ use super::clock::{new_id, Clock};
 use super::error::{ServiceError, ServiceResult};
 use super::records::{Workspace, WorkspaceList};
 use super::workspace::WorkspaceService;
+use crate::domain::project::ProjectColor;
+use crate::domain::workspace::{default_workspace_icon, parse_workspace_icon};
 use crate::domain::{input, Actor};
 use crate::persistence::{self, REGISTRY_MIGRATIONS};
 
@@ -107,6 +109,82 @@ impl RegistryService {
             "UPDATE workspace SET archived_at = ?2, updated_at = ?2 WHERE id = ?1",
             params![id, now],
         )?;
+        self.ensure_active()?;
+        Ok(())
+    }
+
+    /// Chooses the workspace's icon from `domain::workspace::WORKSPACE_ICONS`. An archived
+    /// workspace can be given one too.
+    pub fn set_icon(&self, actor: &Actor, id: &str, icon: &str) -> ServiceResult<Workspace> {
+        check(actor)?;
+        self.require(id)?;
+        let icon = input::one_of("icon", icon, parse_workspace_icon)?;
+        self.conn.execute(
+            "UPDATE workspace SET icon = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, icon, self.clock.now_millis()],
+        )?;
+        self.require(id)
+    }
+
+    /// Chooses the colour the workspace's icon is drawn in: one of the project folder colours.
+    pub fn set_color(&self, actor: &Actor, id: &str, color: &str) -> ServiceResult<Workspace> {
+        check(actor)?;
+        self.require(id)?;
+        let color = input::one_of("color", color, ProjectColor::parse)?;
+        self.conn.execute(
+            "UPDATE workspace SET color = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, color.as_str(), self.clock.now_millis()],
+        )?;
+        self.require(id)
+    }
+
+    /// Permanently removes a workspace and its database file. Unlike archiving, nothing is
+    /// kept. `confirm_name` must match the workspace's name exactly, and at least one other
+    /// open workspace must remain. If the removed workspace was the active one, another
+    /// takes its place.
+    ///
+    /// The caller must have closed its own handle on the workspace first: a file that is
+    /// still open cannot be deleted on every platform, and the removal is then refused
+    /// with the workspace left as it was.
+    pub fn remove(&self, actor: &Actor, id: &str, confirm_name: &str) -> ServiceResult<()> {
+        check(actor)?;
+        let (workspace, file_name) = {
+            let workspace = self.require(id)?;
+            let file_name: String =
+                self.conn.query_row("SELECT file_name FROM workspace WHERE id = ?1", [id], |r| r.get(0))?;
+            (workspace, file_name)
+        };
+        if confirm_name != workspace.name {
+            return Err(ServiceError::from(crate::domain::RuleViolation::invalid_input(
+                "confirmName",
+                "Type the workspace name exactly to confirm removing it.",
+            )));
+        }
+        let others_open: i64 = self.conn.query_row(
+            "SELECT count(*) FROM workspace WHERE id <> ?1 AND archived_at IS NULL",
+            [id],
+            |r| r.get(0),
+        )?;
+        if others_open == 0 {
+            return Err(ServiceError::InvalidState {
+                reason: "The only workspace cannot be removed. Create another one first.".into(),
+            });
+        }
+        // Files first: if one cannot be deleted the workspace stays listed and complete
+        // enough to try again. The sidecar files only exist while a connection is open.
+        for suffix in ["-wal", "-shm", ""] {
+            let path = self.workspaces_dir.join(format!("{file_name}{suffix}"));
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(ServiceError::InvalidState {
+                        reason: format!("The workspace could not be removed because its file is in use ({e}). Close anything using it and try again."),
+                    })
+                }
+            }
+        }
+        self.conn.execute("DELETE FROM workspace WHERE id = ?1", [id])?;
         self.ensure_active()?;
         Ok(())
     }
@@ -229,9 +307,17 @@ fn check(actor: &Actor) -> ServiceResult<()> {
 }
 
 fn workspace_from_row(row: &Row<'_>) -> rusqlite::Result<Workspace> {
+    let name: String = row.get("name")?;
+    // No chosen icon: the one that suits the name.
+    let chosen: Option<String> = row.get("icon")?;
+    let icon = chosen.unwrap_or_else(|| default_workspace_icon(&name).to_owned());
+    // The column's CHECK allows only the listed names, so one that does not parse is no colour.
+    let color: Option<String> = row.get("color")?;
     Ok(Workspace {
         id: row.get("id")?,
-        name: row.get("name")?,
+        name,
+        icon,
+        color: color.and_then(|c| ProjectColor::parse(&c)),
         created_at: row.get("created_at")?,
         archived_at: row.get("archived_at")?,
     })

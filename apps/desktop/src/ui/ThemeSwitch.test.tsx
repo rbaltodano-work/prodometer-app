@@ -1,12 +1,12 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { saveTheme, useTheme } from '../app/theme';
+import { DEFAULT_THEMES, saveThemes, useThemes } from '../app/theme';
 import { ThemeSwitch } from './ThemeSwitch';
 
 function Harness() {
-  const [theme, setTheme] = useTheme();
-  return <ThemeSwitch value={theme} onChange={setTheme} />;
+  const [themes, { setPage }] = useThemes();
+  return <ThemeSwitch value={themes.page} onChange={setPage} />;
 }
 
 /** The name of the chosen segment. */
@@ -18,7 +18,7 @@ describe('ThemeSwitch', () => {
   afterEach(() => {
     cleanup();
     // Leave the shared preference where every test expects to find it.
-    saveTheme('system');
+    saveThemes(DEFAULT_THEMES);
   });
 
   it('applies and saves the choice', async () => {

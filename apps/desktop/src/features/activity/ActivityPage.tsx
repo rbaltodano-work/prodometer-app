@@ -10,6 +10,7 @@ import { Select } from '../../ui/Select';
 import type { LucideIcon } from 'lucide-react';
 import { ACTOR_ICON, ALL_ICON, COMMIT_ICON, CONTEXT_ICON, GITHUB_ICON, PROJECT_ICON, REQUEST_ICON, TASK_ICON, VALUE_ICON } from '../../ui/icons';
 import { DateRangePicker } from '../../ui/DatePicker';
+import { ProjectColorProvider } from '../../ui/ProjectColor';
 
 const PAGE = 50;
 
@@ -70,64 +71,66 @@ export function ActivityList({ projectId }: { projectId?: Id }) {
   };
 
   return (
-    <div>
-      <div className="toolbar" role="search" aria-label="Filter activity">
-        {projectId ? null : (
-          <Select
-            aria-label="Project"
-            value={project}
-            options={[{ value: '', label: 'All projects', icon: ALL_ICON }, ...(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))]}
-            onChange={reset(setProject)}
+    <ProjectColorProvider color={projects.data?.find(({ project: p }) => p.id === scoped)?.project.color}>
+      <div>
+        <div className="toolbar" role="search" aria-label="Filter activity">
+          {projectId ? null : (
+            <Select
+              aria-label="Project"
+              value={project}
+              options={[{ value: '', label: 'All projects', icon: ALL_ICON }, ...(projects.data ?? []).map(({ project: p }) => ({ value: p.id, label: p.name, icon: PROJECT_ICON }))]}
+              onChange={reset(setProject)}
+            />
+          )}
+          <Select<ActorKind | ''>
+            aria-label="Who"
+            value={source}
+            options={[
+              { value: '', label: 'Anyone', icon: ALL_ICON },
+              { value: 'human', label: 'You', icon: ACTOR_ICON.human },
+              { value: 'agent', label: 'Agents', icon: ACTOR_ICON.agent },
+              { value: 'integration', label: 'Integrations', icon: ACTOR_ICON.integration },
+              { value: 'system', label: 'Prodometer', icon: ACTOR_ICON.system },
+            ]}
+            onChange={reset(setSource)}
           />
-        )}
-        <Select<ActorKind | ''>
-          aria-label="Who"
-          value={source}
-          options={[
-            { value: '', label: 'Anyone', icon: ALL_ICON },
-            { value: 'human', label: 'You', icon: ACTOR_ICON.human },
-            { value: 'agent', label: 'Agents', icon: ACTOR_ICON.agent },
-            { value: 'integration', label: 'Integrations', icon: ACTOR_ICON.integration },
-            { value: 'system', label: 'Prodometer', icon: ACTOR_ICON.system },
-          ]}
-          onChange={reset(setSource)}
-        />
-        <Select
-          aria-label="Kind of event"
-          value={prefix}
-          options={[{ value: '', label: 'Every kind', icon: ALL_ICON }, ...KINDS.map((kind) => ({ value: kind.prefix, label: kind.label, icon: kind.icon }))]}
-          onChange={reset(setPrefix)}
-        />
-        <DateRangePicker
-          aria-label="Dates"
-          placeholder="Any dates"
-          openEnded
-          start={from}
-          end={to}
-          onChange={(range) => {
-            setFrom(range.start);
-            setTo(range.end);
-            setLimit(PAGE);
-          }}
-        />
-      </div>
+          <Select
+            aria-label="Kind of event"
+            value={prefix}
+            options={[{ value: '', label: 'Every kind', icon: ALL_ICON }, ...KINDS.map((kind) => ({ value: kind.prefix, label: kind.label, icon: kind.icon }))]}
+            onChange={reset(setPrefix)}
+          />
+          <DateRangePicker
+            aria-label="Dates"
+            placeholder="Any dates"
+            openEnded
+            start={from}
+            end={to}
+            onChange={(range) => {
+              setFrom(range.start);
+              setTo(range.end);
+              setLimit(PAGE);
+            }}
+          />
+        </div>
 
-      <ErrorNote error={page.error} />
-      {page.isPending ? <Loading what="activity" /> : null}
-      {page.data?.items.length === 0 ? <div className="empty">Nothing matches.</div> : null}
-      <div className="section">
-        <div className="section-body flush" style={{ paddingTop: 'var(--space-2)' }}>
-          <ActivityRows events={page.data?.items ?? []} />
+        <ErrorNote error={page.error} />
+        {page.isPending ? <Loading what="activity" /> : null}
+        {page.data?.items.length === 0 ? <div className="empty">Nothing matches.</div> : null}
+        <div className="section">
+          <div className="section-body flush" style={{ paddingTop: 'var(--space-2)' }}>
+            <ActivityRows events={page.data?.items ?? []} />
+          </div>
         </div>
+        {page.data?.nextCursor ? (
+          <div style={{ paddingTop: 'var(--space-3)' }}>
+            <button className="button" type="button" onClick={() => setLimit(limit + PAGE)}>
+              Show earlier
+            </button>
+          </div>
+        ) : null}
       </div>
-      {page.data?.nextCursor ? (
-        <div style={{ paddingTop: 'var(--space-3)' }}>
-          <button className="button" type="button" onClick={() => setLimit(limit + PAGE)}>
-            Show earlier
-          </button>
-        </div>
-      ) : null}
-    </div>
+    </ProjectColorProvider>
   );
 }
 

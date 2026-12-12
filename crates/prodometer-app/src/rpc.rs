@@ -201,6 +201,23 @@ pub fn call(app: &App, method: &str, args: Args) -> ApiResult {
             app.with_registry(|r| r.archive(human, &id))?;
             void()
         }
+        "setWorkspaceIcon" => {
+            let (id, icon) = (a.string(0, "workspace")?, a.string(1, "icon")?);
+            ok(app.with_registry(|r| r.set_icon(human, &id, &icon))?)
+        }
+        "setWorkspaceColor" => {
+            let (id, color) = (a.string(0, "workspace")?, a.string(1, "color")?);
+            ok(app.with_registry(|r| r.set_color(human, &id, &color))?)
+        }
+        "removeWorkspace" => {
+            let (id, confirm_name) = (a.string(0, "workspace")?, a.string(1, "confirmName")?);
+            // The open handle is dropped first, since a file in use cannot be deleted. The
+            // registry decides whether the removal is allowed; a refusal leaves the
+            // workspace listed, and it is reopened the next time it is used.
+            app.close_workspace(&id);
+            app.with_registry(|r| r.remove(human, &id, &confirm_name))?;
+            void()
+        }
         "restoreWorkspace" => {
             let id = a.string(0, "workspace")?;
             app.with_registry(|r| r.restore(human, &id))?;
@@ -493,6 +510,55 @@ mod tests {
     fn run(app: &App, method: &str, args: Value) -> ApiResult {
         let Value::Array(values) = args else { panic!("arguments are an array") };
         call(app, method, Args::new(values))
+    }
+
+    #[test]
+    fn a_workspace_icon_is_set_by_name_and_listed() {
+        let (app, _dir) = app();
+        let list = run(&app, "listWorkspaces", json!([])).unwrap();
+        let id = list["activeId"].as_str().unwrap().to_owned();
+        // "Personal" suggests a person, until an icon is chosen.
+        assert_eq!(list["workspaces"][0]["icon"], "user");
+        let changed = run(&app, "setWorkspaceIcon", json!([id, "leaf"])).unwrap();
+        assert_eq!(changed["icon"], "leaf");
+        assert_eq!(run(&app, "listWorkspaces", json!([])).unwrap()["workspaces"][0]["icon"], "leaf");
+        let refused = run(&app, "setWorkspaceIcon", json!([id, "nope"])).unwrap_err();
+        assert_eq!((refused.code, refused.field), ("invalid_input", Some("icon")));
+
+        // No colour until one is chosen, then one of the folder colours.
+        assert_eq!(changed["color"], Value::Null);
+        assert_eq!(run(&app, "setWorkspaceColor", json!([id, "teal"])).unwrap()["color"], "teal");
+        assert_eq!(run(&app, "listWorkspaces", json!([])).unwrap()["workspaces"][0]["color"], "teal");
+        let refused = run(&app, "setWorkspaceColor", json!([id, "#84aefa"])).unwrap_err();
+        assert_eq!((refused.code, refused.field), ("invalid_input", Some("color")));
+    }
+
+    #[test]
+    fn removing_the_workspace_that_is_open_releases_its_file_and_opens_another() {
+        let (app, dir) = app();
+        let first = run(&app, "listWorkspaces", json!([])).unwrap()["activeId"].as_str().unwrap().to_owned();
+        let work = run(&app, "createWorkspace", json!(["Work"])).unwrap()["id"].as_str().unwrap().to_owned();
+        run(&app, "switchWorkspace", json!([work])).unwrap();
+        // Using the workspace opens (and keeps open) its file.
+        run(&app, "createProject", json!([{ "name": "Office", "key": "OFFICE" }])).unwrap();
+
+        let wrong = run(&app, "removeWorkspace", json!([work, "nope"])).unwrap_err();
+        assert_eq!(wrong.code, "invalid_input");
+        assert_eq!(wrong.field.as_deref(), Some("confirmName"));
+        // The refusal left the workspace in place and usable.
+        assert_eq!(run(&app, "listProjects", json!([{}])).unwrap().as_array().unwrap().len(), 1);
+
+        run(&app, "removeWorkspace", json!([work, "Work"])).unwrap();
+        let list = run(&app, "listWorkspaces", json!([])).unwrap();
+        assert_eq!(list["workspaces"].as_array().unwrap().len(), 1);
+        assert_eq!(list["activeId"], first.as_str());
+        assert!(run(&app, "listProjects", json!([{}])).unwrap().as_array().unwrap().is_empty());
+        let files = std::fs::read_dir(dir.path().join("workspaces")).unwrap().count();
+        assert_eq!(files, 1);
+        assert_eq!(
+            run(&app, "removeWorkspace", json!([first, "Personal"])).unwrap_err().code,
+            "invalid_state"
+        );
     }
 
     #[test]

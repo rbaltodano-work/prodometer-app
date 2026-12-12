@@ -48,3 +48,16 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, today: IsoDa
       return { start: firstDay < today ? firstDay : today, end: today };
   }
 }
+
+/**
+ * The ready-made range that covers exactly these days, or 'custom' when none does. When two
+ * agree (today on a Sunday is also This week), the one earlier in the list wins.
+ */
+export function matchPreset(range: { start: IsoDate; end: IsoDate }, today: IsoDate, firstDay: IsoDate = today): RangePreset {
+  for (const preset of RANGE_PRESETS) {
+    if (preset === 'custom') continue;
+    const candidate = presetRange(preset, today, firstDay);
+    if (candidate.start === range.start && candidate.end === range.end) return preset;
+  }
+  return 'custom';
+}

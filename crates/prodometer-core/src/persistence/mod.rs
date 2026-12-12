@@ -46,11 +46,18 @@ pub const WORKSPACE_MIGRATIONS: &[Migration] = &[
 ];
 
 /// The schema of the registry, which lists the workspaces on this machine.
-pub const REGISTRY_MIGRATIONS: &[Migration] = &[Migration {
-    number: 1,
-    name: "0001_initial.sql",
-    sql: include_str!("../../migrations/registry/0001_initial.sql"),
-}];
+pub const REGISTRY_MIGRATIONS: &[Migration] = &[
+    Migration {
+        number: 1,
+        name: "0001_initial.sql",
+        sql: include_str!("../../migrations/registry/0001_initial.sql"),
+    },
+    Migration {
+        number: 2,
+        name: "0002_workspace_icon.sql",
+        sql: include_str!("../../migrations/registry/0002_workspace_icon.sql"),
+    },
+];
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -239,7 +246,7 @@ mod tests {
         let conn = open_in_memory(REGISTRY_MIGRATIONS).unwrap();
         conn.pragma_update(None, "user_version", 99).unwrap();
         match migrate(&conn, REGISTRY_MIGRATIONS) {
-            Err(StorageError::NewerSchema { found: 99, supported: 1 }) => {}
+            Err(StorageError::NewerSchema { found: 99, supported: 2 }) => {}
             other => panic!("unexpected: {other:?}"),
         }
     }
@@ -252,21 +259,22 @@ mod tests {
 
         let next = [
             REGISTRY_MIGRATIONS[0],
+            REGISTRY_MIGRATIONS[1],
             Migration {
-                number: 2,
-                name: "0002_bad.sql",
+                number: 3,
+                name: "0003_bad.sql",
                 sql: "CREATE TABLE extra (x INTEGER); SELECT * FROM missing;",
             },
         ];
         match open(&path, &next) {
-            Err(StorageError::Migration { name: "0002_bad.sql", .. }) => {}
+            Err(StorageError::Migration { name: "0003_bad.sql", .. }) => {}
             other => panic!("unexpected: {other:?}"),
         }
-        let backup = dir.path().join("r.sqlite3.schema-1.backup");
+        let backup = dir.path().join("r.sqlite3.schema-2.backup");
         assert!(backup.exists(), "backup written before migrating");
 
         let conn = Connection::open(&path).unwrap();
-        assert_eq!(user_version(&conn).unwrap(), 1);
+        assert_eq!(user_version(&conn).unwrap(), 2);
         let extra: i64 = conn
             .query_row("SELECT count(*) FROM sqlite_schema WHERE name = 'extra'", [], |r| r.get(0))
             .unwrap();
@@ -275,6 +283,6 @@ mod tests {
 
         // A second attempt keeps the first backup and writes another.
         let _ = open(&path, &next);
-        assert!(dir.path().join("r.sqlite3.schema-1.backup.1").exists());
+        assert!(dir.path().join("r.sqlite3.schema-2.backup.1").exists());
     }
 }

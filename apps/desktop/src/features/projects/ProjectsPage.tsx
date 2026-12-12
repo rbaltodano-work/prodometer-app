@@ -1,10 +1,11 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
 import { placeShown, useStageOrder } from '../../app/stageOrder';
 import type { ProjectStatus, ProjectSummary } from '../../domain/types';
 import { EmptyPage, ErrorNote, Loading, ProgressBar, ProjectStatusBadge } from '../../ui/components';
 import { PROJECT_STATUS_LABEL, formatDate, timeAgo } from '../../ui/format';
+import { useElasticFollow } from '../../ui/elasticFollow';
 import { ReorderList } from '../../ui/ReorderList';
 import { StatusDots, projectStatusDots } from '../../ui/StatusDots';
 import { CountOf, Ticker } from '../../ui/Ticker';
@@ -114,6 +115,7 @@ function ProjectStages({ projects }: { projects: ProjectSummary[] }) {
   const workspaces = useLoad(['workspaces'], (c) => c.listWorkspaces());
   const [order, saveOrder] = useStageOrder(workspaces.data?.activeId);
   const sections = useMemo(() => groupByStage(projects, order), [projects, order]);
+  const [settled, setSettled] = useState(false);
   return (
     <ReorderList
       className="stage-list"
@@ -137,16 +139,33 @@ function ProjectStages({ projects }: { projects: ProjectSummary[] }) {
       )}
       // The whole section is picked up, cards and all, and the others slide aside for it.
       carry="item"
-      renderOverlay={(section) => (
-        <div className="stage-carried" inert aria-hidden="true">
-          <div className="stage-head">
-            <span className="stage-name">{PROJECT_STATUS_LABEL[section.status]}</span>
-            <span className="stage-count faint">{section.projects.length}</span>
-          </div>
-          <ProjectCards projects={section.projects} />
-        </div>
-      )}
+      renderOverlay={(section) => <CarriedStage section={section} />}
+      // Moving a section in the page makes the browser start the entrance animations of what is
+      // inside it again. Once the person touches the list those are switched off (app.css).
+      data-settled={settled || undefined}
+      onPointerDownCapture={() => setSettled(true)}
+      onKeyDownCapture={(event) => event.altKey && setSettled(true)}
     />
+  );
+}
+
+/**
+ * The section as it is carried: the heading leads, and the project cards trail it on springs,
+ * each a little later and softer than the one before (ui/elasticFollow.ts). It is a copy for
+ * the eye only, so it is hidden from the screen reader and inert.
+ */
+function CarriedStage({ section }: { section: StageSection }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useElasticFollow(ref, '.project-cards > li');
+  return (
+    // data-layout="none": the cards move every frame; layout motion should leave them be.
+    <div ref={ref} className="stage-carried" data-layout="none" inert aria-hidden="true">
+      <div className="stage-head">
+        <span className="stage-name">{PROJECT_STATUS_LABEL[section.status]}</span>
+        <span className="stage-count faint">{section.projects.length}</span>
+      </div>
+      <ProjectCards projects={section.projects} />
+    </div>
   );
 }
 

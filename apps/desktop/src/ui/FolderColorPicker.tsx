@@ -164,9 +164,9 @@ export function FolderColorPicker({ value, onChange, projectName, className, ico
         type="button"
         className={['folder-picker', className].filter(Boolean).join(' ')}
         disabled={disabled}
-        title="Folder colour: click to change it"
+        title="Folder color: click to change it"
         role="combobox"
-        aria-label={`Folder colour for ${projectName}`}
+        aria-label={`Folder color for ${projectName}`}
         aria-haspopup="listbox"
         aria-expanded={showing}
         aria-controls={showing ? listId : undefined}
@@ -193,7 +193,7 @@ export function FolderColorPicker({ value, onChange, projectName, className, ico
               id={listId}
               className={leaving ? 'select-menu folder-picker-menu leaving' : 'select-menu folder-picker-menu'}
               role="listbox"
-              aria-label="Folder colour"
+              aria-label="Folder color"
               aria-orientation="horizontal"
               style={{ '--swatches': PROJECT_COLORS.length } as CSSProperties}
               // Focus stays on the button; events stay out of the button's surroundings.

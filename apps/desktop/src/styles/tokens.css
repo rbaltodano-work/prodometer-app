@@ -5,6 +5,12 @@
  * dark applies when the system asks for it, and either can be forced with
  * data-theme="light" or data-theme="dark" on the root element.
  *
+ * The sidebar has a theme of its own when Settings unlinks it from the page's (app/theme.ts):
+ * data-sidebar-theme="light", "dark" or "system" on the root element. Its parts (the sidebar,
+ * the name beside a folded sidebar's icon, and the copy of a row carried while reordering)
+ * then take that theme's colour tokens. Linked, the attribute is absent and they take the
+ * page's. So every colour token is in the colour blocks below, and nothing else is.
+ *
  * The look: neutral surfaces, soft rounded shapes and room to breathe. Cards stand apart
  * from the page by shade and a faint shadow rather than by heavy borders. A selected item
  * is a neutral fill, not a coloured one.
@@ -14,23 +20,44 @@
  * something has that status.
  */
 
-:root {
+:root,
+:root:is([data-sidebar-theme="light"], [data-sidebar-theme="system"]) :is(.sidebar, .sidebar-tip, .reorder-overlay) {
   color-scheme: light;
 
-  /* Surfaces: white cards on a pale grey page */
-  --bg: #f1f2f4;
+  /*
+   * Surfaces: white cards on a warm off-white page, with warm greys for fills and edges
+   * (from the Easement Map's light theme).
+   */
+  --bg: #f5f4f1;
   --surface: #ffffff;
-  --surface-sunken: #e9ebee;
-  --surface-hover: #e7e9ec;
-  --surface-selected: #e1e4e8;
-  --surface-hover-on-card: #f4f5f7;
-  --border: #e6e8eb;
-  --border-strong: #d3d7dc;
+  --surface-sunken: #ecebe6;
+  --surface-hover: #ebe9e4;
+  --surface-selected: #e3e0da;
+  --surface-hover-on-card: #f7f6f3;
+  --border: #e9e7e2;
+  --border-strong: #d8d5ce;
 
-  /* Text */
-  --text: #18191c;
-  --text-secondary: #50545c;
-  --text-tertiary: #686c75;
+  /* Text, in warm greys to match */
+  --text: #1a1918;
+  --text-secondary: #54504a;
+  --text-tertiary: #6b6760;
+  --ambient-ink: rgb(26 25 24 / 0.2); /* the animated background behind the tasks board */
+  /* The Gradient background (ui/flowGradient.ts): each palette's stops from cool to warm and a
+   * colour that comes and goes, how strongly it shows, and the film grain over it. One palette
+   * from each of four soft photographic gradients: Dawn (blue and orange), Lagoon (blues), Daisy
+   * (blue and gold), Bloom (periwinkle, pink and orange). Dark mode deepens the same hues and
+   * puts the page's own background in the middle, so the colour glows out of the dark. */
+  --ambient-gradient-dawn: #8f9cf2, #6ea9f2, #dceefa, #fbefdc, #f7c04a, #f18a33;
+  --ambient-gradient-dawn-accent: #ee9ad9;
+  --ambient-gradient-lagoon: #3f7fe8, #5fa6f5, #8cc8fa, #c8ecfc, #eef9ff, #9db3f6;
+  --ambient-gradient-lagoon-accent: #b9a6f7;
+  --ambient-gradient-daisy: #a9d4ee, #e6f3f8, #fffbef, #fff0b8, #fbdc5c, #f6c21c;
+  --ambient-gradient-daisy-accent: #ffffff;
+  --ambient-gradient-bloom: #7f8cf0, #b7b9fa, #f0d4f5, #f59ad6, #f7a35b, #f47f2a;
+  --ambient-gradient-bloom-accent: #d65fb0;
+  --ambient-gradient-opacity: 0.85;
+  --ambient-grain-opacity: 0.14;
+  --texture-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --text-on-accent: #ffffff;
 
   /* Accent. --accent is for text, icons and focus; --accent-fill is behind white text. */
@@ -51,8 +78,8 @@
   --status-review-soft: #f0edfc;
   --status-ok: #1c7347;
   --status-ok-soft: #e7f5ed;
-  --status-neutral: #50545c;
-  --status-neutral-soft: #eceef1;
+  --status-neutral: #54504a;
+  --status-neutral-soft: #efede9;
 
   /*
    * Commit history graph: --graph-0 is the line the newest commit is on, the others are
@@ -75,6 +102,23 @@
   --chart-cost: #2563eb;
   --chart-cost-projected: #9ebcf7;
   --chart-alternative: #6e737b;
+
+  /*
+   * Edges are inset shadows, never borders: a 1px inner ring outlines a shape, and an inner
+   * line divides one region from the next. Nothing changes size when an edge appears.
+   * Cards add a wide, soft outer shadow; popovers float higher.
+   */
+  --shadow-card: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 1px 2px rgb(16 24 40 / 0.04),
+    0 8px 24px rgb(16 24 40 / 0.04);
+  --shadow-control: inset 0 0 0 1px rgb(16 24 40 / 0.16), inset 0 -1px 0 rgb(16 24 40 / 0.05),
+    0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow-control-accent: inset 0 0 0 1px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --shadow-popover: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 12px 32px rgb(16 24 40 / 0.12);
+  --shadow-divider-top: inset 0 1px 0 var(--border);
+  --shadow-divider-bottom: inset 0 -1px 0 var(--border);
+}
+
+:root {
   --chart-bar-height: 10px;
   --chart-gap: 2px;
 
@@ -93,6 +137,7 @@
   --text-lg: 18px;     /* dialog titles */
   --text-xl: 24px;     /* page titles */
   --text-2xl: 26px;    /* figures */
+  --text-ring: 32px;   /* the figure in the middle of a progress ring */
   --text-display: 40px; /* the Overview greeting */
   --project-body-offset: 94px; /* space between a project's tab bar and its content */
   --text-project-title: 48px; /* a project's name at the top of its Overview */
@@ -123,19 +168,6 @@
   --radius-full: 999px;
 
   /*
-   * Edges are inset shadows, never borders: a 1px inner ring outlines a shape, and an inner
-   * line divides one region from the next. Nothing changes size when an edge appears.
-   * Cards add a wide, soft outer shadow; popovers float higher.
-   */
-  --shadow-card: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 1px 2px rgb(16 24 40 / 0.04),
-    0 8px 24px rgb(16 24 40 / 0.04);
-  --shadow-control: inset 0 0 0 1px rgb(16 24 40 / 0.16), inset 0 -1px 0 rgb(16 24 40 / 0.05),
-    0 1px 2px rgb(16 24 40 / 0.05);
-  --shadow-control-accent: inset 0 0 0 1px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.18);
-  --shadow-popover: inset 0 0 0 1px rgb(16 24 40 / 0.06), 0 12px 32px rgb(16 24 40 / 0.12);
-  --shadow-divider-top: inset 0 1px 0 var(--border);
-  --shadow-divider-bottom: inset 0 -1px 0 var(--border);
-  /*
    * The project folder icon (ui/FolderIcon.tsx); the same in both themes. Override
    * --folder-color on an icon or a container to recolour it; its glow follows.
    */
@@ -154,10 +186,12 @@
   --project-color-pink: #f09cc6;
   --project-color-purple: #b39df2;
   --project-color-grey: #a8adb6;
+  --project-color-ink: #1a1d23; /* text on a project colour: all nine are light enough for it */
   --swatch-size: 32px; /* a folder in the folder colour picker */
 
   /* Layout */
-  --sidebar-width: 232px;
+  --sidebar-width: 232px; /* app/sidebarWidth.ts DEFAULT_WIDTH; its edge resizes it (200–360px) or folds it to 64px */
+  --label-fade: 24px;     /* a name too long for its sidebar row trails off over this much */
   --control-height: 34px;
   --control-height-sm: 24px; /* a small button inside a row, such as the plus beside Projects */
   --control-height-compact: 28px; /* a round icon button in a card header, such as the Overview's layout buttons */
@@ -168,7 +202,14 @@
   --icon-size-sm: 16px; /* chevrons and checks in fields and menus */
   --icon-size-xs: 14px; /* inside a link capsule in written text */
   --icon-size-lg: 32px; /* the folder beside each project in the project tables and its page title */
+  --swatch-capsule-width: 40px; /* a menu swatch widened into a capsule (a custom gradient's colors) */
+  --color-picker-width: 200px;
+  --color-picker-area-height: 136px;
+  /* The color picker's hue bar and the shading over its square: they show every color, so they are colors themselves. */
+  --color-picker-hue: linear-gradient(90deg, #f00 0%, #ff0 16.67%, #0f0 33.33%, #0ff 50%, #00f 66.67%, #f0f 83.33%, #f00 100%);
+  --color-picker-shade: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
   --icon-size-xl: 64px; /* the folder at the top of each project card on the Projects page */
+  --icon-size-hero: 88px; /* the folder at the top of the New project dialog */
   --status-dot-size: 20px;    /* a numbered status circle on a project card's folder */
   --status-dot-size-sm: 18px; /* the same circle beside a project in the sidebar */
   --status-dot-text: 11px;    /* the number in a status circle */
@@ -177,6 +218,8 @@
   --menu-min-width: 216px;
   --date-menu-width: 284px;
   --icon-stroke: 1.5;
+  --connector-weight: 2px;  /* the line joining the two theme switches in Settings */
+  --connector-radius: 10px; /* its rounded corners */
 
   /*
    * Motion: one curve everywhere, a slow start and a long soft landing. Exits play it
@@ -191,9 +234,14 @@
   --duration-page: 320ms;   /* a page arriving */
   --duration-enter: 480ms;  /* sections, cards and rows rising in */
   --duration-slow: 820ms;   /* values drawing in */
+  --duration-ambient: 900ms; /* one board background fading into another (ui/AmbientField.tsx) */
   --duration-theme: 600ms;  /* every colour easing to a new theme together */
   --duration-folder: 400ms;   /* a folder's front dipping open when pointed at (folder colour picker) */
+  --duration-folder-color: 480ms; /* a folder easing to a newly picked colour, glow and all */
+  --duration-folder-arrive: 1200ms; /* the New project folder shrinking, growing open as its sheet rises, settling */
   --duration-fold: 250ms;     /* a sidebar list folding open or closed, from start to end */
+  --delay-tip: 250ms;         /* the pointer resting on a folded sidebar's icon before its name shows */
+  --duration-scroll: 380ms;   /* a mouse-wheel notch gliding to where it scrolls (ui/smoothWheel.ts) */
   --stagger-fold: 30ms;       /* between one folding row and the next */
   --stagger-cards: 90ms;      /* between one project card rising in and the next */
   --duration-tree-row: 55ms;  /* the commit graph drawing itself through one row, bottom to top */
@@ -211,8 +259,13 @@
  * and a card's top edge carries a faint highlight.
  * The same values appear twice below, once for the forced theme and once for the system
  * preference. Change both together.
+ *
+ * Each block also gives the sidebar's parts the dark tokens when the sidebar's own theme
+ * asks for them: "dark" in the first, "system" in the second (which comes later, so on a
+ * dark system it wins over the light block's "system").
  */
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-sidebar-theme="dark"] :is(.sidebar, .sidebar-tip, .reorder-overlay) {
   color-scheme: dark;
 
   --bg: #151515;
@@ -227,6 +280,19 @@
   --text: #eeeeee;
   --text-secondary: #a9a9a9;
   --text-tertiary: #8e8e8e;
+  --ambient-ink: rgb(238 238 238 / 0.14);
+  --ambient-gradient-dawn: #4a4fb8, #2f6fc9, #18222e, #151515, #a7711a, #c2561f;
+  --ambient-gradient-dawn-accent: #8c3d7f;
+  --ambient-gradient-lagoon: #1f4fb0, #2a6fd0, #1b3550, #151515, #2a5fa8, #4a5fc8;
+  --ambient-gradient-lagoon-accent: #5a48a8;
+  --ambient-gradient-daisy: #2c4756, #1c262b, #151515, #4a3c10, #9a7714, #d1a417;
+  --ambient-gradient-daisy-accent: #5e5a4c;
+  /* A custom gradient's colours are chosen for light; dark mode deepens them (ui/flowGradient.ts). */
+  --ambient-gradient-custom-depth: 0.55;
+  --ambient-gradient-bloom: #4b52c0, #6a4fb8, #2a1a2c, #151515, #b0447f, #c25a1f;
+  --ambient-gradient-bloom-accent: #9a3a86;
+  --ambient-gradient-opacity: 0.6;
+  --ambient-grain-opacity: 0.18;
   --text-on-accent: #ffffff;
 
   --accent: #7fa8ff;
@@ -264,8 +330,16 @@
   --shadow-popover: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px rgb(0 0 0 / 0.5);
 }
 
+/* The dividers are built from --border where they are declared, so a sidebar with a theme
+ * of its own declares them again to pick up its own --border. */
+:root[data-sidebar-theme] :is(.sidebar, .sidebar-tip, .reorder-overlay) {
+  --shadow-divider-top: inset 0 1px 0 var(--border);
+  --shadow-divider-bottom: inset 0 -1px 0 var(--border);
+}
+
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]),
+  :root[data-sidebar-theme="system"] :is(.sidebar, .sidebar-tip, .reorder-overlay) {
     color-scheme: dark;
 
     --bg: #151515;
@@ -280,6 +354,19 @@
     --text: #eeeeee;
     --text-secondary: #a9a9a9;
     --text-tertiary: #8e8e8e;
+    --ambient-ink: rgb(238 238 238 / 0.14);
+    --ambient-gradient-dawn: #4a4fb8, #2f6fc9, #18222e, #151515, #a7711a, #c2561f;
+    --ambient-gradient-dawn-accent: #8c3d7f;
+    --ambient-gradient-lagoon: #1f4fb0, #2a6fd0, #1b3550, #151515, #2a5fa8, #4a5fc8;
+    --ambient-gradient-lagoon-accent: #5a48a8;
+    --ambient-gradient-daisy: #2c4756, #1c262b, #151515, #4a3c10, #9a7714, #d1a417;
+    --ambient-gradient-daisy-accent: #5e5a4c;
+    /* A custom gradient's colours are chosen for light; dark mode deepens them (ui/flowGradient.ts). */
+    --ambient-gradient-custom-depth: 0.55;
+    --ambient-gradient-bloom: #4b52c0, #6a4fb8, #2a1a2c, #151515, #b0447f, #c25a1f;
+    --ambient-gradient-bloom-accent: #9a3a86;
+    --ambient-gradient-opacity: 0.6;
+    --ambient-grain-opacity: 0.18;
     --text-on-accent: #ffffff;
 
     --accent: #7fa8ff;
@@ -327,9 +414,14 @@
     --duration-page: 0ms;
     --duration-enter: 0ms;
     --duration-slow: 0ms;
+    --duration-ambient: 0ms;
     --duration-theme: 0ms;
     --duration-folder: 0ms;
+    --duration-folder-color: 0ms;
+    --duration-folder-arrive: 0ms;
     --duration-fold: 0ms;
+    --delay-tip: 0ms;
+    --duration-scroll: 0ms;
     --stagger-fold: 0ms;
     --stagger-cards: 0ms;
     --duration-tree-row: 0ms;

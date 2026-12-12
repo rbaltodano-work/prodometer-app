@@ -7,7 +7,7 @@
 //   Each is its own group, so it can be transformed on its own; each part's hinge
 //   (transform-origin) is its bottom edge, so tilting `.folder-front` opens the folder.
 //   Transforms go on these outer groups; the inner shadows sit on inner groups so they
-//   move with their part.
+//   move with their part. The sheet is clipped to the closed folder's outline.
 // - Colours come from `--folder-color` (back and front), `--folder-front-color` (front
 //   only, defaults to `--folder-color`) and `--folder-sheet-color`. The `color` prop sets
 //   `--folder-color` for one icon. The glow under the icon follows `--folder-color`.
@@ -28,6 +28,7 @@ const FolderSvg = forwardRef<SVGSVGElement, LucideProps>(function FolderIcon(
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const back = `folder-back-${id}`;
   const front = `folder-front-${id}`;
+  const sheet = `folder-sheet-${id}`;
   const colourStyle = color ? ({ '--folder-color': color } as CSSProperties) : undefined;
   return (
     <svg
@@ -46,8 +47,10 @@ const FolderSvg = forwardRef<SVGSVGElement, LucideProps>(function FolderIcon(
           <path d={BACK_PANEL} />
         </g>
       </g>
-      <g className="folder-sheet">
-        <rect x="75" y="83" width="410" height="390" rx="42" />
+      <g clipPath={`url(#${sheet})`}>
+        <g className="folder-sheet">
+          <rect x="75" y="83" width="410" height="390" rx="42" />
+        </g>
       </g>
       <g className="folder-front">
         <g filter={`url(#${front})`}>
@@ -57,6 +60,12 @@ const FolderSvg = forwardRef<SVGSVGElement, LucideProps>(function FolderIcon(
       <defs>
         <InnerShadow id={back} x="42" y="0" width="476" height="343" />
         <InnerShadow id={front} x="9.14142" y="142" width="542.717" height="343" />
+        {/* The closed folder's outline. It sits on a group outside the sheet, so it stays put
+            while the sheet moves: a sheet sliding or turning never shows past the folder. */}
+        <clipPath id={sheet}>
+          <path d={BACK_PANEL} />
+          <path d={FRONT_PANEL} />
+        </clipPath>
       </defs>
     </svg>
   );

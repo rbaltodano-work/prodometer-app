@@ -16,14 +16,52 @@ import type { TaskPlacement } from '../../services/client';
 import { ErrorNote, Loading } from '../../ui/components';
 import { PRIORITY_LABEL, TASK_STATUS_LABEL } from '../../ui/format';
 import { confettiFrom } from '../../ui/confetti';
-import { Select } from '../../ui/Select';
+import { Select, type SelectOption } from '../../ui/Select';
 import { Ticker } from '../../ui/Ticker';
-import { ACTOR_ICON, ALL_ICON, PRIORITY_ICON, PROJECT_ICON, UNASSIGNED_ICON, enumOptions } from '../../ui/icons';
+import { ACTOR_ICON, ALL_ICON, BOARD_BACKGROUND_ICON, GARDEN_VARIANT_ICON, PRIORITY_ICON, PROJECT_ICON, UNASSIGNED_ICON, enumOptions } from '../../ui/icons';
+import { GARDEN_VARIANTS, GRADIENT_PALETTES, WORKSPACE_BOARD, useBoardBackground, useCustomColors, type BoardBackground, type BoardBackgroundKind, type GardenVariant, type GradientPalette } from '../../app/boardBackground';
 import { Plus } from 'lucide-react';
+import { GradientColors } from './GradientColors';
 import { TaskCardFace, type TaskCardProps } from './TaskCard';
 import { startStatusOf } from './TaskForm';
 
 type AssigneeFilter = 'anyone' | 'me' | 'agents' | 'unassigned';
+
+const BACKGROUND_LABEL: Record<BoardBackgroundKind, string> = { off: 'No background', ascii: 'ASCII background', dots: 'Dot background', gradient: 'Gradient background', garden: 'Garden background' };
+const GRADIENT_PALETTE_LABEL: Record<GradientPalette, string> = { dawn: 'Dawn', lagoon: 'Lagoon', daisy: 'Daisy', bloom: 'Bloom', custom: 'Custom' };
+const GARDEN_VARIANT_LABEL: Record<GardenVariant, string> = { clear: 'Clear sky', golden: 'Golden hour', sunny: 'Midday sun', autumn: 'Autumn', rainy: 'Rain' };
+
+/**
+ * The background menu: the gradient's colors and the garden's weathers sit in submenus. Each
+ * palette shows as a swatch of its own color tokens, so it previews what it draws, in either
+ * theme. Custom shows the board's own colors; while it is the choice its swatch widens into a
+ * capsule and the colors are edited in a panel under it, in the menu.
+ */
+const backgroundOptions = (custom: readonly string[], setCustom: (colors: readonly string[]) => void): SelectOption<BoardBackground>[] => [
+  ...enumOptions(['off', 'ascii', 'dots'] as const, BACKGROUND_LABEL, BOARD_BACKGROUND_ICON),
+  {
+    value: 'gradient:dawn',
+    label: BACKGROUND_LABEL.gradient,
+    icon: BOARD_BACKGROUND_ICON.gradient,
+    submenu: GRADIENT_PALETTES.map((palette) =>
+      palette === 'custom'
+        ? {
+            value: 'gradient:custom' as const,
+            label: GRADIENT_PALETTE_LABEL.custom,
+            swatch: `linear-gradient(90deg, ${custom.join(', ')})`,
+            panel: <GradientColors colors={custom} onChange={setCustom} />,
+            panelLabel: 'Custom gradient colors',
+          }
+        : { value: `gradient:${palette}` as const, label: GRADIENT_PALETTE_LABEL[palette], swatch: `linear-gradient(135deg, var(--ambient-gradient-${palette}))` },
+    ),
+  },
+  {
+    value: 'garden:golden',
+    label: BACKGROUND_LABEL.garden,
+    icon: BOARD_BACKGROUND_ICON.garden,
+    submenu: GARDEN_VARIANTS.map((variant) => ({ value: `garden:${variant}` as const, label: GARDEN_VARIANT_LABEL[variant], icon: GARDEN_VARIANT_ICON[variant] })),
+  },
+];
 
 /** Prefer the card under the pointer; fall back to the column, then to overlap. */
 const collisions: CollisionDetection = (args) => {
@@ -109,7 +147,11 @@ function placeAt(status: TaskStatus, column: Task[], index: number): TaskPlaceme
   return { status, aboveTaskId: column[index - 1]?.id ?? null, belowTaskId: column[index]?.id ?? null };
 }
 
-export function Board({ projectId }: { projectId?: Id }) {
+/**
+ * `onCarrying` hears true when a card is picked up and false once its drop has glided into
+ * place (or the drag was cancelled), so a page can hold still its own motion meanwhile.
+ */
+export function Board({ projectId, onCarrying }: { projectId?: Id; onCarrying?: (carrying: boolean) => void }) {
   const route = useRoute();
   const act = useAct();
   const tasks = useLoad(['tasks', projectId ?? 'all'], (c) => c.listTasks(projectId ? { projectId, includeArchivedProjects: true } : {}));
@@ -120,6 +162,10 @@ export function Board({ projectId }: { projectId?: Id }) {
   const [priority, setPriority] = useState<Priority | ''>('');
   const [assignee, setAssignee] = useState<AssigneeFilter>('anyone');
   const [blockedOnly, setBlockedOnly] = useState(false);
+  // Drawn by the page around the board (AmbientArea), which reads the same choice.
+  const [background, setBackground] = useBoardBackground(projectId ?? WORKSPACE_BOARD);
+  const [customColors, setCustomColors] = useCustomColors(projectId ?? WORKSPACE_BOARD);
+  const backgrounds = useMemo(() => backgroundOptions(customColors, setCustomColors), [customColors, setCustomColors]);
   const [dragging, setDragging] = useState<Id | null>(null);
   const [dragHeight, setDragHeight] = useState(0);
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -232,6 +278,7 @@ export function Board({ projectId }: { projectId?: Id }) {
   function onDragStart(event: DragStartEvent) {
     window.clearTimeout(ownMotionTimer.current);
     setOwnMotion(true);
+    onCarrying?.(true);
     setDragging(String(event.active.id));
     setDragHeight(event.active.rect.current.initial?.height ?? 0);
     setSettled(false);
@@ -241,7 +288,10 @@ export function Board({ projectId }: { projectId?: Id }) {
     setDragging(null);
     updateSlot(null);
     // A little longer than the drop animation and the glide, which share one duration.
-    ownMotionTimer.current = window.setTimeout(() => setOwnMotion(false), motion.duration + 100);
+    ownMotionTimer.current = window.setTimeout(() => {
+      setOwnMotion(false);
+      onCarrying?.(false);
+    }, motion.duration + 100);
   }
 
   function onDragEnd(event: DragEndEvent) {
@@ -307,6 +357,12 @@ export function Board({ projectId }: { projectId?: Id }) {
             Showing <Ticker value={visible.length} /> of <Ticker value={tasks.data?.length ?? 0} />
           </span>
         ) : null}
+        <Select<BoardBackground>
+          aria-label={projectId ? 'Background for this project’s board' : 'Background for this board'}
+          value={background}
+          options={backgrounds}
+          onChange={setBackground}
+        />
       </div>
 
       <ErrorNote error={act.error} />

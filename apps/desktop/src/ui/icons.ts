@@ -8,11 +8,15 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Binary,
   BadgeCheck,
+  BookOpen,
   BookText,
   Bot,
   Briefcase,
+  Building2,
   Calendar1,
+  Camera,
   CalendarRange,
   CalendarSync,
   ChevronsDown,
@@ -25,13 +29,19 @@ import {
   CircleDot,
   CircleEllipsis,
   CircleOff,
+  Flower2,
+  Grip,
   Clock,
+  CloudRain,
+  CloudSun,
+  Code,
   Ellipsis,
   Equal,
   Eye,
   Figma,
   FileText,
   Flag,
+  FlaskConical,
   FolderGit2,
   FolderOpen,
   Gauge,
@@ -40,11 +50,17 @@ import {
   GitPullRequest,
   Github,
   Globe,
+  GraduationCap,
   Hammer,
   Hand,
   Handshake,
+  Heart,
   History,
+  House,
+  Laptop,
   Layers,
+  Leaf,
+  Link,
   ListChecks,
   Mail,
   MessageSquare,
@@ -52,11 +68,13 @@ import {
   Monitor,
   Moon,
   NotebookPen,
+  Palette,
   Pause,
   PencilRuler,
   Phone,
   PiggyBank,
   Pin,
+  Plane,
   Play,
   Plug,
   Presentation,
@@ -66,22 +84,27 @@ import {
   Rocket,
   Sheet,
   ShieldCheck,
+  ShoppingCart,
   SquarePen,
+  Star,
   Sun,
+  Sunset,
   Telescope,
   Trash2,
   TrendingUp,
   User,
   Users,
   UserX,
+  Unlink,
   Video,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { LinkKind } from './linkKind';
-import type { ActorKind, Cadence, Certainty, Channel, ContextCategory, Priority, ProgressMethod, ProjectStatus, TaskStatus, ValueCategory } from '../domain/types';
+import type { ActorKind, Cadence, Certainty, Channel, ContextCategory, Priority, ProgressMethod, ProjectStatus, TaskStatus, ValueCategory, WorkspaceIconName } from '../domain/types';
 import { FolderIcon } from './FolderIcon';
 import type { SelectOption } from './Select';
+import type { BoardBackgroundKind, GardenVariant } from '../app/boardBackground';
 
 /** "All …", "Any …", "Anyone": every option at once. */
 export const ALL_ICON = Layers;
@@ -90,6 +113,29 @@ export const NONE_ICON = CircleOff;
 
 // Kinds of thing
 export const WORKSPACE_ICON = Briefcase;
+/** What each workspace icon name (`WORKSPACE_ICON_NAMES`) is drawn as, and what it is called in the picker. */
+export const WORKSPACE_ICONS: Record<WorkspaceIconName, { icon: LucideIcon; label: string }> = {
+  briefcase: { icon: Briefcase, label: 'Briefcase' },
+  building: { icon: Building2, label: 'Building' },
+  home: { icon: House, label: 'House' },
+  user: { icon: User, label: 'Person' },
+  users: { icon: Users, label: 'Team' },
+  laptop: { icon: Laptop, label: 'Laptop' },
+  code: { icon: Code, label: 'Code' },
+  wrench: { icon: Wrench, label: 'Wrench' },
+  rocket: { icon: Rocket, label: 'Rocket' },
+  flask: { icon: FlaskConical, label: 'Flask' },
+  book: { icon: BookOpen, label: 'Book' },
+  school: { icon: GraduationCap, label: 'School' },
+  palette: { icon: Palette, label: 'Palette' },
+  camera: { icon: Camera, label: 'Camera' },
+  heart: { icon: Heart, label: 'Heart' },
+  star: { icon: Star, label: 'Star' },
+  leaf: { icon: Leaf, label: 'Leaf' },
+  globe: { icon: Globe, label: 'Globe' },
+  cart: { icon: ShoppingCart, label: 'Cart' },
+  plane: { icon: Plane, label: 'Plane' },
+};
 export const PROJECT_ICON = FolderIcon;
 export const TASK_ICON = ListChecks;
 export const MILESTONE_ICON = Flag;
@@ -104,6 +150,8 @@ export const DELETE_ICON = Trash2;
 /** Back up one level, such as from a project to the Projects page. */
 export const BACK_ICON = ArrowLeft;
 
+export const REPORT_ICON = FileText;
+
 export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = {
   backlog: CircleDashed,
   todo: Circle,
@@ -111,6 +159,10 @@ export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = {
   in_review: CircleEllipsis,
   done: CircleCheck,
 };
+
+/** A task board's animated background (app/boardBackground.ts). */
+export const BOARD_BACKGROUND_ICON: Record<BoardBackgroundKind, LucideIcon> = { off: CircleOff, ascii: Binary, dots: Grip, gradient: Palette, garden: Flower2 };
+export const GARDEN_VARIANT_ICON: Record<GardenVariant, LucideIcon> = { clear: CloudSun, golden: Sunset, sunny: Sun, autumn: Leaf, rainy: CloudRain };
 
 export const PRIORITY_ICON: Record<Priority, LucideIcon> = { low: ChevronsDown, medium: Equal, high: ChevronsUp, urgent: CircleAlert };
 
@@ -159,6 +211,8 @@ export const ACTOR_ICON: Record<ActorKind, LucideIcon> = { human: User, agent: B
 
 export const UNASSIGNED_ICON = UserX;
 export const THEME_ICON = { system: Monitor, light: Sun, dark: Moon } as const;
+/** The button that links or unlinks the page and sidebar themes (Settings, Appearance). */
+export const THEME_LINK_ICON = { linked: Link, unlinked: Unlink } as const;
 export const ACCESS_ICON = { standard: SquarePen, read_only: Eye } as const;
 export const COMMIT_ICON = GitCommitHorizontal;
 export const PULL_REQUEST_ICON = GitPullRequest;

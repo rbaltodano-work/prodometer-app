@@ -127,6 +127,12 @@ impl App {
         f(&lock(&self.registry))
     }
 
+    /// Closes this application's handle on a workspace, so its file can be deleted. A call
+    /// still running against the workspace keeps it open until that call ends.
+    pub(crate) fn close_workspace(&self, id: &str) {
+        lock(&self.workspaces).remove(id);
+    }
+
     /// Runs `f` against the active workspace.
     pub(crate) fn with_active<T>(
         &self,

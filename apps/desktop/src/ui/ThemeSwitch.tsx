@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent } from 'react';
 import type { ThemeChoice } from '../app/theme';
 import { THEME_ICON } from './icons';
+import { SegmentThumb } from './SegmentThumb';
 
 const CHOICES: Array<{ value: ThemeChoice; label: string; title?: string }> = [
   { value: 'system', label: 'System', title: 'Follow the system' },
@@ -13,7 +14,7 @@ const CHOICES: Array<{ value: ThemeChoice; label: string; title?: string }> = [
  * A segmented switch between the three theme choices. It is a radio group: Tab reaches
  * the chosen segment, and the arrow keys, Home and End move the choice.
  */
-export function ThemeSwitch({ value, onChange }: { value: ThemeChoice; onChange: (choice: ThemeChoice) => void }) {
+export function ThemeSwitch({ value, onChange, label = 'Theme' }: { value: ThemeChoice; onChange: (choice: ThemeChoice) => void; label?: string }) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
 
   function choose(index: number) {
@@ -33,7 +34,7 @@ export function ThemeSwitch({ value, onChange }: { value: ThemeChoice; onChange:
   }
 
   return (
-    <div className="segmented" role="radiogroup" aria-label="Theme">
+    <div className="segmented" role="radiogroup" aria-label={label}>
       {CHOICES.map((choice, index) => {
         const Icon = THEME_ICON[choice.value];
         const checked = choice.value === value;
@@ -55,6 +56,7 @@ export function ThemeSwitch({ value, onChange }: { value: ThemeChoice; onChange:
           </button>
         );
       })}
+      <SegmentThumb active={value} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseRoute } from '../app/router';
-import { suggestKey } from '../features/projects/ProjectForm';
+import { suggestKey, unusedColor } from '../features/projects/ProjectForm';
+import { PROJECT_COLORS } from '../domain/types';
 import { diffLines, diffSummary } from './diff';
 import { dueLabel, formatHours, formatMoney, parseMoney, timeAgo } from './format';
 
@@ -75,5 +76,22 @@ describe('suggestKey', () => {
     expect(suggestKey('  outage-desk  v2 ')).toBe('ODV');
     expect(suggestKey('3D Viewer')).toBe('DVIEWER');
     expect(suggestKey('')).toBe('');
+  });
+});
+
+describe('unusedColor', () => {
+  it('picks among the folder colours no project has, by the roll, and among all of them once every colour is taken', () => {
+    // Free after blue and green: teal, yellow, orange, red, pink, purple, grey.
+    const taken = ['blue', 'green'] as const;
+    expect(unusedColor(taken, 0)).toBe('teal');
+    expect(unusedColor(taken, 0.5)).toBe('red');
+    expect(unusedColor(taken, 0.999)).toBe('grey');
+    for (let i = 0; i < 50; i++) expect(taken).not.toContain(unusedColor(taken, Math.random()));
+    expect(unusedColor([], 0)).toBe('blue');
+    expect(unusedColor(PROJECT_COLORS.filter((c) => c !== 'grey'), 0.7)).toBe('grey');
+    // All nine taken: blue, teal, green, yellow, orange, red, pink, purple, grey.
+    expect(unusedColor([...PROJECT_COLORS], 0)).toBe('blue');
+    expect(unusedColor([...PROJECT_COLORS], 0.5)).toBe('orange');
+    expect(unusedColor([...PROJECT_COLORS, 'teal'], 0.999)).toBe('grey');
   });
 });

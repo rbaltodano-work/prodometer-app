@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   NOW, credential, id, insert, listMigrations, migrate, migrationsDir, open, project,
-  session, sqlFile, task, tempDir, workspaceDb,
+  repoRoot, session, sqlFile, task, tempDir, workspaceDb,
 } from './harness.mjs';
 
 const rejects = (fn, pattern) => assert.throws(fn, pattern);
@@ -42,6 +43,62 @@ test('registry migrations apply cleanly', () => {
     () => insert(db, 'workspace', { id: 'w3', name: 'X', file_name: '../escape.db', created_at: NOW, updated_at: NOW }),
     /CHECK/,
   );
+});
+
+test('a workspace icon is one of the listed names, or none until one is chosen', () => {
+  const db = open();
+  migrate(db, migrationsDir('registry'));
+  const add = (workspaceId, extra = {}) =>
+    insert(db, 'workspace', { id: workspaceId, name: workspaceId, file_name: `${workspaceId}.db`, created_at: NOW, updated_at: NOW, ...extra });
+  add('plain');
+  assert.equal(db.prepare('SELECT icon FROM workspace WHERE id = ?').get('plain').icon, null);
+  add('rocket', { icon: 'rocket' });
+  add('none', { icon: null });
+  rejects(() => add('upper', { icon: 'Rocket' }), /CHECK/);
+  rejects(() => add('markup', { icon: '<svg>' }), /CHECK/);
+  rejects(() => add('empty', { icon: '' }), /CHECK/);
+  rejects(() => db.prepare("UPDATE workspace SET icon = 'castle' WHERE id = 'plain'").run(), /CHECK/);
+});
+
+test('a workspace icon colour is one of the folder colour names, or none', () => {
+  const db = open();
+  migrate(db, migrationsDir('registry'));
+  const add = (workspaceId, extra = {}) =>
+    insert(db, 'workspace', { id: workspaceId, name: workspaceId, file_name: `${workspaceId}.db`, created_at: NOW, updated_at: NOW, ...extra });
+  add('plain');
+  assert.equal(db.prepare('SELECT color FROM workspace WHERE id = ?').get('plain').color, null);
+  for (const color of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'grey']) add(`c-${color}`, { color });
+  rejects(() => add('upper', { color: 'Blue' }), /CHECK/);
+  rejects(() => add('hex', { color: '#84aefa' }), /CHECK/);
+  rejects(() => db.prepare("UPDATE workspace SET color = 'magenta' WHERE id = 'plain'").run(), /CHECK/);
+  // The same names as a project folder's colour.
+  const projectSql = readFileSync(join(migrationsDir('workspace'), '0002_project_color.sql'), 'utf8');
+  const names = (text) => [...text.match(/color IN \(([^)]*)\)/)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(names(readFileSync(join(migrationsDir('registry'), '0002_workspace_icon.sql'), 'utf8').split('ADD COLUMN color')[1]), names(projectSql));
+});
+
+test('the registry accepts exactly the icons the Rust rules list', () => {
+  const rust = readFileSync(join(repoRoot, 'crates', 'prodometer-core', 'src', 'domain', 'workspace.rs'), 'utf8');
+  const listed = [...rust.match(/WORKSPACE_ICONS: \[&str; \d+\] = \[([^\]]*)\]/)[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  assert.ok(listed.length > 0);
+  const db = open();
+  migrate(db, migrationsDir('registry'));
+  listed.forEach((icon, i) =>
+    insert(db, 'workspace', { id: `w${i}`, name: `w${i}`, file_name: `w${i}.db`, icon, created_at: NOW, updated_at: NOW }),
+  );
+  const sql = readFileSync(join(migrationsDir('registry'), '0002_workspace_icon.sql'), 'utf8');
+  const inSql = [...sql.match(/icon IN \(([^)]*)\)/)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(inSql, listed);
+});
+
+test('workspaces made before icons existed have none chosen', () => {
+  const db = open();
+  const [first] = listMigrations(migrationsDir('registry'));
+  db.exec(first.sql);
+  db.exec(`PRAGMA user_version = ${first.number}`);
+  insert(db, 'workspace', { id: 'old', name: 'Old', file_name: 'old.db', created_at: NOW, updated_at: NOW });
+  migrate(db, migrationsDir('registry'));
+  assert.equal(db.prepare('SELECT icon FROM workspace WHERE id = ?').get('old').icon, null);
 });
 
 test('every table is STRICT', () => {

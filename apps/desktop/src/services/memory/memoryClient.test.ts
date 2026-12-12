@@ -75,6 +75,73 @@ describe('workspaces', () => {
     await client.switchWorkspace(work.id);
   });
 
+  it('has an icon that follows its name until one is chosen', async () => {
+    const { client, store } = setup();
+    const iconOf = async (id: string) => (await client.listWorkspaces()).workspaces.find((w) => w.id === id)?.icon;
+    const first = (await client.listWorkspaces()).activeId;
+    expect(await iconOf(first)).toBe('user'); // "Personal"
+    const work = await client.createWorkspace('Work');
+    expect(work.icon).toBe('briefcase');
+    expect((await client.createWorkspace('Home')).icon).toBe('home');
+
+    // No icon chosen: renaming changes it. Chosen: renaming keeps it.
+    expect((await client.renameWorkspace(work.id, 'School')).icon).toBe('school');
+    expect((await client.setWorkspaceIcon(work.id, 'rocket')).icon).toBe('rocket');
+    expect((await client.renameWorkspace(work.id, 'Travel')).icon).toBe('rocket');
+    expect(await iconOf(work.id)).toBe('rocket');
+
+    const wrong = await refusal(client.setWorkspaceIcon(work.id, '<svg>'));
+    expect([wrong.code, wrong.field]).toEqual(['invalid_input', 'icon']);
+    expect((await refusal(client.setWorkspaceIcon('missing', 'star'))).code).toBe('not_found');
+
+    // The icon's colour is none until one is chosen, then a folder colour; it is kept through a rename.
+    expect(work.color).toBeNull();
+    expect((await client.setWorkspaceColor(work.id, 'teal')).color).toBe('teal');
+    expect((await client.renameWorkspace(work.id, 'Travel')).color).toBe('teal');
+    const badColor = await refusal(client.setWorkspaceColor(work.id, '#84aefa'));
+    expect([badColor.code, badColor.field]).toEqual(['invalid_input', 'color']);
+    expect((await refusal(client.setWorkspaceColor('missing', 'red'))).code).toBe('not_found');
+
+    // It is kept across a restart, and a registry saved before icons existed still loads.
+    const reopened = (await setup(store).client.listWorkspaces()).workspaces.find((w) => w.id === work.id);
+    expect([reopened?.icon, reopened?.color]).toEqual(['rocket', 'teal']);
+    const saved = JSON.parse(store.getItem('prodometer.registry.v1') ?? '{}') as { workspaces: Array<Record<string, unknown>> };
+    for (const w of saved.workspaces) {
+      delete w.icon;
+      delete w.color;
+    }
+    store.setItem('prodometer.registry.v1', JSON.stringify(saved));
+    const older = (await setup(store).client.listWorkspaces()).workspaces;
+    expect(older.find((w) => w.id === first)?.icon).toBe('user');
+    expect(older.find((w) => w.id === work.id)?.icon).toBe('plane'); // "Travel"
+    expect(older.find((w) => w.id === work.id)?.color).toBeNull();
+  });
+
+  it('can be removed for good, once its name is typed, but never the last open one', async () => {
+    const { client, store } = setup();
+    const personal = (await client.listWorkspaces()).activeId;
+    const work = await client.createWorkspace('Work');
+    await client.switchWorkspace(work.id);
+    await client.createProject({ name: 'Parcel Atlas', key: 'ATLAS' });
+    expect(store.getItem(`prodometer.workspace.v1.${work.id}`)).toContain('Parcel Atlas');
+
+    const wrong = await refusal(client.removeWorkspace(work.id, 'work'));
+    expect(wrong.code).toBe('invalid_input');
+    expect(wrong.field).toBe('confirmName');
+    expect((await client.listWorkspaces()).workspaces).toHaveLength(2);
+
+    // Removing the open workspace opens another, and its data is gone from storage.
+    await client.removeWorkspace(work.id, 'Work');
+    const { workspaces, activeId } = await client.listWorkspaces();
+    expect(workspaces.map((w) => w.id)).toEqual([personal]);
+    expect(activeId).toBe(personal);
+    expect(store.getItem(`prodometer.workspace.v1.${work.id}`)).toBeNull();
+    expect(await client.listProjects()).toEqual([]);
+
+    expect((await refusal(client.removeWorkspace(personal, 'Personal'))).code).toBe('invalid_state');
+    expect((await refusal(client.removeWorkspace('missing', 'x'))).code).toBe('not_found');
+  });
+
   it('survives a restart', async () => {
     const first = await withProject();
     await first.client.createTask({ projectId: first.project.id, title: 'Still here' });

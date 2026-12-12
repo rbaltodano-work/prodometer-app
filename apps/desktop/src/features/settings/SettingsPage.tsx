@@ -2,15 +2,15 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import { navigate } from '../../app/router';
 import { DISPLAY_NAME_MAX, useDisplayName } from '../../app/displayName';
-import { useTheme } from '../../app/theme';
 import { DEFAULT_TIME_ZONE, timeZoneOptions, useTimeZone } from '../../app/timeZone';
 import type { AgentCredential, Capabilities, Id, Workspace } from '../../domain/types';
 import { ErrorNote, Field, Section, fieldError } from '../../ui/components';
-import { formatDateTime, timeAgo } from '../../ui/format';
+import { timeAgo } from '../../ui/format';
 import { Select } from '../../ui/Select';
 import { ACCESS_ICON } from '../../ui/icons';
-import { ThemeSwitch } from '../../ui/ThemeSwitch';
+import { WorkspaceIconPicker } from '../../ui/WorkspaceIconPicker';
 import { ShortcutList } from '../search/Shortcuts';
+import { ThemeSettings } from './ThemeSettings';
 
 export function SettingsPage() {
   return (
@@ -41,11 +41,31 @@ function Workspaces() {
   const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<Workspace | null>(null);
   const [newName, setNewName] = useState('');
+  const [removing, setRemoving] = useState<Workspace | null>(null);
+  const [confirmName, setConfirmName] = useState('');
   const activeId = workspaces.data?.activeId;
+  // Removing is for good, so the last workspace that is not archived has to stay.
+  const openCount = (workspaces.data?.workspaces ?? []).filter((w) => !w.archivedAt).length;
 
   function create(event: FormEvent) {
     event.preventDefault();
     void act.run((c) => c.createWorkspace(name), () => setName(''));
+  }
+
+  function stopRemoving() {
+    setRemoving(null);
+    setConfirmName('');
+  }
+
+  function remove(workspace: Workspace) {
+    // The open workspace is the one on screen: leave it for the Overview of the next one.
+    void act.run(
+      (c) => c.removeWorkspace(workspace.id, confirmName),
+      () => {
+        stopRemoving();
+        if (workspace.id === activeId) navigate('/');
+      },
+    );
   }
 
   return (
@@ -53,6 +73,14 @@ function Workspaces() {
       <ul className="rows">
         {(workspaces.data?.workspaces ?? []).map((workspace) => (
           <li className="row" key={workspace.id}>
+            <WorkspaceIconPicker
+              value={workspace.icon}
+              color={workspace.color}
+              workspaceName={workspace.name}
+              disabled={act.busy}
+              onChange={(icon) => void act.run((c) => c.setWorkspaceIcon(workspace.id, icon))}
+              onColorChange={(color) => void act.run((c) => c.setWorkspaceColor(workspace.id, color))}
+            />
             <div className="row-main">
               {renaming?.id === workspace.id ? (
                 <form
@@ -70,17 +98,30 @@ function Workspaces() {
                     Cancel
                   </button>
                 </form>
+              ) : removing?.id === workspace.id ? (
+                <form
+                  className="inline-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    remove(workspace);
+                  }}
+                >
+                  <Field label={`To remove it and everything in it for good, type the workspace name: ${workspace.name}`} error={fieldError(act.error, 'confirmName')}>
+                    <input className="input" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} autoFocus />
+                  </Field>
+                  <button className="button button-danger" type="submit" disabled={confirmName.trim() === '' || act.busy} style={{ alignSelf: 'flex-end' }}>
+                    Remove workspace
+                  </button>
+                  <button className="button button-quiet" type="button" onClick={stopRemoving} style={{ alignSelf: 'flex-end' }}>
+                    Cancel
+                  </button>
+                </form>
               ) : (
-                <>
-                  <div className="row-title">{workspace.name}</div>
-                  <div className="row-sub">
-                    Created {formatDateTime(workspace.createdAt)}
-                    {workspace.archivedAt ? ` · archived ${timeAgo(workspace.archivedAt)}` : ''}
-                  </div>
-                </>
+                <div className="row-title">{workspace.name}</div>
               )}
             </div>
-            <div className="row-meta">
+            {/* While its name is being typed to confirm, the row's buttons make way for the form. */}
+            <div className="row-meta" style={removing?.id === workspace.id ? { display: 'none' } : undefined}>
               {workspace.id === activeId ? <span className="badge badge-accent">Open now</span> : null}
               {workspace.archivedAt ? <span className="badge badge-plain">Archived</span> : null}
               {workspace.id !== activeId && !workspace.archivedAt ? (
@@ -93,6 +134,7 @@ function Workspaces() {
                   className="button button-quiet button-small"
                   type="button"
                   onClick={() => {
+                    stopRemoving();
                     setRenaming(workspace);
                     setNewName(workspace.name);
                   }}
@@ -109,6 +151,20 @@ function Workspaces() {
                   Archive
                 </button>
               ) : null}
+              {!workspace.archivedAt && openCount <= 1 ? null : (
+                <button
+                  className="button button-quiet button-small"
+                  type="button"
+                  title="Deletes the workspace and everything in it for good."
+                  onClick={() => {
+                    setRemoving(workspace);
+                    setConfirmName('');
+                    setRenaming(null);
+                  }}
+                >
+                  Remove
+                </button>
+              )}
             </div>
           </li>
         ))}
@@ -120,14 +176,13 @@ function Workspaces() {
         </button>
       </form>
       <div style={{ padding: '0 var(--space-2)' }}>
-        <ErrorNote error={act.error} />
+        <ErrorNote error={act.error} fields={['confirmName']} />
       </div>
     </Section>
   );
 }
 
 function Appearance() {
-  const [theme, setTheme] = useTheme();
   const [name, saveName] = useDisplayName();
   // The field keeps exactly what is typed, spaces included; what is saved is cleaned.
   const [draft, setDraft] = useState(name);
@@ -151,9 +206,7 @@ function Appearance() {
           <span className="field-label" aria-hidden="true">
             Theme
           </span>
-          <div>
-            <ThemeSwitch value={theme} onChange={setTheme} />
-          </div>
+          <ThemeSettings />
         </div>
       </div>
     </Section>

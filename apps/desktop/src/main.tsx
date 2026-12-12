@@ -5,7 +5,8 @@ import { App } from './app/App';
 import { SaveProblem } from './app/SaveProblem';
 import { ClientProvider } from './app/client';
 import { moveLegacyKeys } from './app/legacyKeys';
-import { applyTheme, readTheme } from './app/theme';
+import { applyThemes, readThemes } from './app/theme';
+import { restoreSidebar } from './app/sidebarWidth';
 import { MemoryClient } from './services/memory/memoryClient';
 import { importFromLocalStorage, openFileStore } from './services/memory/fileStore';
 import { openGitReader } from './services/memory/gitReader';
@@ -35,7 +36,9 @@ import './styles/app.css';
 //     shown by it too (preview-folder.mjs).
 
 moveLegacyKeys(window.localStorage);
-applyTheme(readTheme());
+applyThemes(readThemes());
+// The sidebar's remembered width, in place before the first paint and without easing to it.
+restoreSidebar();
 
 type SubscribeToSaveProblems = ComponentProps<typeof SaveProblem>['subscribe'];
 

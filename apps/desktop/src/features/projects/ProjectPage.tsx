@@ -2,11 +2,12 @@
 // straight at, say, a project's context approvals.
 
 import { useState, type FormEvent } from 'react';
+import { useBoardBackground, useCustomColors } from '../../app/boardBackground';
 import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
-import { PROGRESS_METHODS, type Id, type ProjectDetail } from '../../domain/types';
-import { EmptyPage, ErrorNote, Field, Loading, ProgressBar, ProjectStatusBadge, Section, fieldError } from '../../ui/components';
-import { PROGRESS_METHOD_LABEL, formatDate } from '../../ui/format';
+import type { Id, ProjectDetail } from '../../domain/types';
+import { EmptyPage, ErrorNote, Field, Loading, ProjectStatusBadge, Section, fieldError } from '../../ui/components';
+import { formatDate } from '../../ui/format';
 import { ActivityList } from '../activity/ActivityPage';
 import { AgentsPanel } from '../agents/AgentsPanel';
 import { CommunicationList } from '../communications/Communications';
@@ -16,13 +17,14 @@ import { ValuePanel } from '../value/ValuePanel';
 import { CostComparisonSection } from '../value/CostComparison';
 import { ProjectAbout } from './ProjectAbout';
 import { ProjectDialog } from './ProjectForm';
+import { ProjectReport } from './ProjectReport';
 import { ProjectUpNext } from './ProjectUpNext';
 import { RecentCommitsSection } from './RecentCommits';
 import { RepositoriesTab } from './RepositoriesTab';
-import { Select } from '../../ui/Select';
-import { ReportDialog } from '../reports/ReportDialog';
-import { BACK_ICON, PROGRESS_METHOD_ICON, enumOptions } from '../../ui/icons';
+import { BACK_ICON } from '../../ui/icons';
 import { DatePicker } from '../../ui/DatePicker';
+import { ProjectColorProvider } from '../../ui/ProjectColor';
+import { AmbientArea } from '../../ui/AmbientField';
 import { TabIndicator } from '../../ui/TabIndicator';
 import { Ticker } from '../../ui/Ticker';
 
@@ -42,6 +44,10 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
   const project = useLoad(['project', projectId], (c) => c.getProject(projectId));
   const proposals = useLoad(['proposals', projectId, 'pending'], (c) => c.listProposals({ projectId, status: 'pending' }));
   const [editing, setEditing] = useState(false);
+  // The Tasks tab's background, chosen on its board; each project has its own.
+  const [background] = useBoardBackground(projectId);
+  const [customColors] = useCustomColors(projectId);
+  const [carrying, setCarrying] = useState(false);
 
   if (project.isPending) return <Loading what="project" />;
   if (project.error || !project.data) {
@@ -62,7 +68,7 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
   const counts: Record<string, number> = { tasks: detail.openTasks, context: proposals.data?.length ?? 0, repositories: detail.repositoryCount, agents: detail.activeAgents };
 
   return (
-    <>
+    <ProjectColorProvider color={detail.project.color}>
       <header className="page-header">
         <a className="back-link" href={href('/projects')}>
           <BACK_ICON aria-hidden="true" />
@@ -94,24 +100,26 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
         <TabIndicator active={tab} />
       </nav>
 
-      <div className="page-body project-body">
-        {tab === 'overview' ? <OverviewTab detail={detail} /> : null}
-        {tab === 'tasks' ? <Board projectId={projectId} /> : null}
-        {tab === 'context' ? <ContextPanel projectId={projectId} /> : null}
-        {tab === 'repositories' ? <RepositoriesTab detail={detail} /> : null}
-        {tab === 'agents' ? <AgentsPanel projectId={projectId} /> : null}
-        {tab === 'communications' ? (
-          <Section title="Requests and conversations" flush>
-            <CommunicationList projectId={projectId} />
-          </Section>
-        ) : null}
-        {tab === 'metrics' ? <ValuePanel projectId={projectId} /> : null}
-        {tab === 'activity' ? <ActivityList projectId={projectId} /> : null}
-        {TABS.some((item) => item.id === tab) ? null : <div className="empty">There is no such section.</div>}
-      </div>
+      <AmbientArea pattern={tab === 'tasks' ? background : 'off'} paused={carrying} customColors={customColors}>
+        <div className="page-body project-body">
+          {tab === 'overview' ? <OverviewTab detail={detail} /> : null}
+          {tab === 'tasks' ? <Board projectId={projectId} onCarrying={setCarrying} /> : null}
+          {tab === 'context' ? <ContextPanel projectId={projectId} /> : null}
+          {tab === 'repositories' ? <RepositoriesTab detail={detail} /> : null}
+          {tab === 'agents' ? <AgentsPanel projectId={projectId} /> : null}
+          {tab === 'communications' ? (
+            <Section title="Requests and conversations" flush>
+              <CommunicationList projectId={projectId} />
+            </Section>
+          ) : null}
+          {tab === 'metrics' ? <ValuePanel projectId={projectId} /> : null}
+          {tab === 'activity' ? <ActivityList projectId={projectId} /> : null}
+          {TABS.some((item) => item.id === tab) ? null : <div className="empty">There is no such section.</div>}
+        </div>
+      </AmbientArea>
 
       {editing ? <ProjectDialog project={detail.project} onClose={() => setEditing(false)} /> : null}
-    </>
+    </ProjectColorProvider>
   );
 }
 
@@ -122,7 +130,7 @@ function OverviewTab({ detail }: { detail: ProjectDetail }) {
       {/* The project's facts (key, priority, due date, counts) were here; to come back elsewhere. */}
       <div className="columns-2 project-top">
         <ProjectAbout project={project} />
-        <ProgressSection detail={detail} />
+        <ProjectReport detail={detail} />
       </div>
       <div className="project-next-row">
         <ProjectUpNext projectId={project.id} />
@@ -132,52 +140,6 @@ function OverviewTab({ detail }: { detail: ProjectDetail }) {
       <CostComparisonSection projectId={project.id} />
       <DangerSection detail={detail} />
     </div>
-  );
-}
-
-function ProgressSection({ detail }: { detail: ProjectDetail }) {
-  const act = useAct();
-  const { project } = detail;
-  const [percent, setPercent] = useState(project.manualProgressPct?.toString() ?? '');
-  const [reporting, setReporting] = useState(false);
-
-  return (
-    <Section
-      title="Progress"
-      actions={
-        <button className="button button-quiet button-small" type="button" onClick={() => setReporting(true)}>
-          Make a report
-        </button>
-      }
-      note="A percentage is only shown together with how it was produced. Prodometer never infers progress from commits or activity.">
-      <div className="form">
-        <ProgressBar progress={detail.progress} />
-        <Field label="How progress is worked out">
-          <Select
-            value={project.progressMethod}
-            options={enumOptions(PROGRESS_METHODS, PROGRESS_METHOD_LABEL, PROGRESS_METHOD_ICON)}
-            onChange={(progressMethod) => void act.run((c) => c.updateProject(project.id, { progressMethod }))}
-          />
-        </Field>
-        {project.progressMethod === 'manual' ? (
-          <form
-            className="inline-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void act.run((c) => c.updateProject(project.id, { manualProgressPct: percent.trim() === '' ? null : Number(percent) }));
-            }}
-          >
-            <input className="input" type="number" min={0} max={100} step={1} aria-label="Progress, percent" placeholder="Percent, 0 to 100" value={percent} onChange={(e) => setPercent(e.target.value)} />
-            <button className="button" type="submit">
-              Set
-            </button>
-          </form>
-        ) : null}
-        {project.progressMethod === 'tasks' ? <p className="field-hint">This counts tasks that exist today. It is not an estimate of how much of the whole project is finished.</p> : null}
-        <ErrorNote error={act.error} />
-      </div>
-      {reporting ? <ReportDialog project={project} onClose={() => setReporting(false)} /> : null}
-    </Section>
   );
 }
 
