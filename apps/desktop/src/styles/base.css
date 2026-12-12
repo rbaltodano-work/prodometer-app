@@ -726,6 +726,11 @@ button {
   overflow-y: auto;
 }
 
+/* A page with a task board never scrolls sideways; the board itself fits the width (app.css). */
+.main:has(.board) {
+  overflow-x: hidden;
+}
+
 .page-header {
   display: flex;
   align-items: center;

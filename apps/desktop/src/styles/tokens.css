@@ -246,6 +246,7 @@
   --stagger-cards: 90ms;      /* between one project card rising in and the next */
   --duration-tree-row: 55ms;  /* the commit graph drawing itself through one row, bottom to top */
   --board-column-width: 272px; /* narrowest a board column (and its cards) may get */
+  --board-column-min: 200px;   /* narrowest a Tasks board column may get before the columns wrap onto another row */
   --drag-tilt: 8deg;            /* how far a carried board card leans clockwise */
   --drop-line-weight: 3px;      /* the line marking where a dragged card will land */
   --commit-row-height: 40px; /* one commit in a repository's history; commitGraph's ROW matches it */

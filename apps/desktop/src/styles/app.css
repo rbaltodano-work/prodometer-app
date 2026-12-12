@@ -2825,18 +2825,16 @@ a.row {
 /* ---- Board ------------------------------------------------------------- */
 
 /*
- * One column per status, side by side. Columns never get narrower than
- * --board-column-width and share any extra room. When they do not all fit, the board
- * scrolls sideways inside the page rather than squeezing the cards.
+ * One column per status, side by side, sharing the page's width. The board never scrolls
+ * sideways: columns narrow to fit, and below --board-column-min the ones that do not fit
+ * wrap onto a second row (min(100%, …) keeps a single column within a very narrow page).
  */
 .board {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(var(--board-column-width), 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--board-column-min)), 1fr));
   gap: var(--space-3);
   align-items: start;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  min-width: 0;
   padding-bottom: var(--space-2);
 }
 
