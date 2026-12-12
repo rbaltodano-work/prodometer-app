@@ -172,6 +172,11 @@ ${SKY_FN}
 
 export const SCENE_SHADER = /* wgsl */ `
 ${COMMON}
+// WEB PORT: set per pipeline (renderer.ts). PIXEL_SCALE: screen pixels per pixel of this
+// pass's target (2 for the half-resolution glass pass). NEAR_DISTANCE: the full-resolution
+// glass pass leaves out what sits further than this behind the glass (near.ts).
+override PIXEL_SCALE: f32 = 1.0;
+override NEAR_DISTANCE: f32 = 1.0e9;
 struct VertexIn {
   @location(0) position: vec3f,
   @location(1) normal: vec3f,
@@ -350,8 +355,8 @@ fn shadow(v: VertexIn) -> @builtin(position) vec4f {
   return vec4f(l.xy, 0.5 - 0.5 * l.z, 1.0);
 }
 
-@vertex
-fn vs(v: VertexIn) -> VertexOut {
+// WEB PORT: the vertex stage's work as a plain function, so vsNear (NEAR_SCENE_SHADER) can share it.
+fn vertexOut(v: VertexIn) -> VertexOut {
   let t = U.time;
   let world = place(v, t);
   let fromCamera = ${CAMERA_Z} - world.z;
@@ -382,6 +387,11 @@ fn vs(v: VertexIn) -> VertexOut {
   out.across = v.across;
   out.occlusion = v.occlusion;
   return out;
+}
+
+@vertex
+fn vs(v: VertexIn) -> VertexOut {
+  return vertexOut(v);
 }
 
 fn hash21(p: vec2f) -> f32 {
@@ -676,6 +686,15 @@ struct GlassOut {
 
 @fragment
 fn fsGlass(in: VertexOut, @builtin(front_facing) facing: bool) -> GlassOut {
+  // Plain distance behind the glass. contactBlur is applied in the glass pass, only
+  // to what touches the pane; it used to be added here to every surface, which pushed
+  // the whole garden back and made touching flowers jump from sharp to blurred.
+  let distance = max(${GLASS_Z.toFixed(2)} - in.world.z, 0.0);
+  // WEB PORT: in the full-resolution pass, what is too far back to ever be sharp is left
+  // empty; the half-resolution pass draws it for the blurred layers (near.ts).
+  if (distance > NEAR_DISTANCE) { return GlassOut(vec4f(0.0), 0.0); }
+  // in.clip arrives in the fragment stage as the pixel position, in this pass's target.
+  let pos = in.clip.xy * PIXEL_SCALE;
   let n = normalize(select(-in.normal, in.normal, facing));
   let view = normalize(vec3f(0.0, 0.0, ${CAMERA_Z}) - in.world);
   let m = material(in.part, in.shade, in.across, in.color, in.seed);
@@ -689,25 +708,20 @@ fn fsGlass(in: VertexOut, @builtin(front_facing) facing: bool) -> GlassOut {
   // Far plants fade toward the sky actually behind them, not a flat near-white: with a
   // big blur they spread across the blue top of the frame, and a white fade there read
   // as milk over the glass.
-  // in.clip arrives in the fragment stage as the pixel position.
   // Greenery fades into shadow instead: thin far stems and grass faded to the pale sky
   // read as white lines; dimmed, they read as soft grey-green silhouettes behind frost.
   let greenery = in.part == ${PART.stem}u || in.part == ${PART.leaf}u ||
     in.part == ${PART.grass}u || in.part == ${PART.calyx}u;
   let tint = select(vec3f(1.0), vec3f(${GREENERY_FADE.join(', ')}), greenery);
-  let sky = backdropAt(in.clip.xy) * tint;
+  let sky = backdropAt(pos) * tint;
   color = mix(color, sky * 0.95, fog * 0.45);
-  // Plain distance behind the glass. contactBlur is applied in the glass pass, only
-  // to what touches the pane; it used to be added here to every surface, which pushed
-  // the whole garden back and made touching flowers jump from sharp to blurred.
-  let distance = max(${GLASS_Z.toFixed(2)} - in.world.z, 0.0);
   let milk = 1.0 - exp(-distance * U.haze);
   color = mix(color, sky, milk);
-  color = mix(color, milkAt(in.clip.xy) * tint, veilAt(distance));
+  color = mix(color, milkAt(pos) * tint, veilAt(distance));
   // Light through thin blades lifted far ones past the sky behind; set back from the
   // glass, greenery never outshines it. Blades near the pane keep their own bright green.
   if (greenery) {
-    let ceiling = min(color, backdropAt(in.clip.xy) * ${GREENERY_CEILING.toFixed(2)});
+    let ceiling = min(color, backdropAt(pos) * ${GREENERY_CEILING.toFixed(2)});
     let setBack = smoothstep(${(CLEAR_DEPTH * 2).toFixed(3)}, ${(CLEAR_DEPTH * 8).toFixed(3)}, distance);
     color = mix(color, ceiling, setBack);
   }
@@ -737,10 +751,12 @@ ${UNIFORM_STRUCT}
 @group(0) @binding(3) var<uniform> P: Pass;
 @group(0) @binding(4) var source: texture_2d<f32>;
 @group(0) @binding(5) var bilinear: sampler;
-@group(0) @binding(6) var layer1: texture_2d<f32>;
-@group(0) @binding(7) var layer2: texture_2d<f32>;
-@group(0) @binding(8) var layer3: texture_2d<f32>;
-@group(0) @binding(9) var layer4: texture_2d<f32>;
+// WEB PORT: the blurred layers share one atlas (renderer.ts layerRegions); A says where each is.
+@group(0) @binding(6) var layers: texture_2d<f32>;
+@group(0) @binding(7) var<uniform> A: AtlasMap;
+// WEB PORT: the parts of the glass that never change, drawn once per size by glassStatic.
+@group(0) @binding(8) var glassA: texture_2d<f32>;
+@group(0) @binding(9) var glassB: texture_2d<f32>;
 
 const TAU = 6.2831853;
 
@@ -765,10 +781,33 @@ fn mono(c: vec3f) -> vec3f {
 }
 ${SKY_FN}
 // One layer pass: which layer, how much smaller than the screen, and the blur direction.
+// WEB PORT: and the layer's region of the atlas, in texels.
 struct Pass {
   layer: f32,
   scale: f32,
   direction: vec2f,
+  origin: vec2f,
+  size: vec2f,
+}
+
+// WEB PORT: each layer's region of the atlas (x, y, width, height in texels), then the atlas's size.
+struct AtlasMap {
+  regions: array<vec4f, 4>,
+  size: vec4f,
+}
+
+// WEB PORT: layer number index (1–4) at screen uv, as if it were its own texture: bilinear, and
+// clamped to its own edges like a clamp-to-edge sampler, so neighbours in the atlas never bleed in.
+fn layerTap(index: i32, uv: vec2f) -> vec4f {
+  let r = A.regions[index - 1];
+  let p = clamp(uv * r.zw, vec2f(0.5), r.zw - 0.5) + r.xy;
+  return textureSampleLevel(layers, bilinear, p / A.size.xy, 0.0);
+}
+
+// WEB PORT: the blur's source at atlas texel position p, clamped to this pass's layer the same way.
+fn tap(p: vec2f) -> vec4f {
+  let q = clamp(p, P.origin + 0.5, P.origin + P.size - 0.5);
+  return textureSampleLevel(source, bilinear, q / vec2f(textureDimensions(source)), 0.0);
 }
 
 const LAYERS = ${LAYERS}.0;
@@ -826,21 +865,21 @@ fn share(layer: f32, distance: f32) -> f32 {
   return w * w * (3.0 - 2.0 * w);
 }
 
-// Gathers this layer's share of the scene into one small texel, averaging a grid over the
-// screen pixels it covers so thin stems don't flicker. The grid is up to 4×4, but never finer
-// than the pixels themselves: a half-size layer covers 2×2 pixels, and a 4×4 grid there read
-// each of them four times for the same average.
+// Gathers this layer's share of the scene into one small texel, averaging every texel of the
+// half-resolution scene it covers (WEB PORT: the blurred layers are drawn from that pass,
+// not the full-resolution one; see near.ts), so thin stems don't flicker: one texel for the
+// half-size layer, up to 4×4 for the eighth-size one.
 @fragment
 fn extract(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let size = vec2i(U.viewport.xy) - 1;
-  let n = i32(min(round(P.scale), 4.0));
+  let size = vec2i(textureDimensions(sceneColor)) - 1;
+  let n = i32(round(P.scale * 0.5));
+  let corner = vec2i(floor(pos.xy - P.origin)) * n;
   var sum = vec4f(0.0);
   for (var y = 0; y < n; y++) {
     for (var x = 0; x < n; x++) {
-      let px = vec2i((floor(pos.xy) + (vec2f(f32(x), f32(y)) + 0.5) / f32(n)) * P.scale);
-      let clamped = clamp(px, vec2i(0), size);
-      let color = textureLoad(sceneColor, clamped, 0);
-      let distance = textureLoad(sceneDistance, clamped, 0).r / max(color.a, 0.0001);
+      let at = clamp(corner + vec2i(x, y), vec2i(0), size);
+      let color = textureLoad(sceneColor, at, 0);
+      let distance = textureLoad(sceneDistance, at, 0).r / max(color.a, 0.0001);
       sum += color * share(P.layer, distance);
     }
   }
@@ -851,10 +890,10 @@ fn extract(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 // with distance; a Gaussian with sigma = radius / 2 matches its look without a hard rim.
 @fragment
 fn blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let size = vec2f(textureDimensions(source));
   let radius = P.layer / (LAYERS - 1.0) * U.maxBlur * U.viewport.z;
   let sigma = max(radius * 0.5 / P.scale, 0.001);
-  let uv = pos.xy / size;
+  // WEB PORT: positions are atlas texels; tap() keeps them within this layer.
+  let at = pos.xy;
   // Usual case (sigma up to 8 texels, which the layer scales keep the default blur at):
   // taps only out to 3 sigma, two neighbouring texels per bilinear fetch, placed between
   // them by their weights so the filtering hardware does the blend. The same Gaussian in
@@ -862,9 +901,8 @@ fn blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // a quarter or less. The uniform makes the branch the same for every pixel.
   let reach = ceil(3.0 * sigma);
   if (reach <= 24.0) {
-    let texel = P.direction / size;
     let falloff = -0.5 / (sigma * sigma);
-    var sum = textureSampleLevel(source, bilinear, uv, 0.0);
+    var sum = tap(at);
     var weight = 1.0;
     let pairs = i32(ceil(reach * 0.5));
     for (var k = 0; k < pairs; k++) {
@@ -875,9 +913,8 @@ fn blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       let w = w1 + w2;
       // A blur too narrow to reach the next texel: nothing more to add.
       if (w < 1e-6) { break; }
-      let offset = texel * ((x1 * w1 + x2 * w2) / w);
-      sum += (textureSampleLevel(source, bilinear, uv + offset, 0.0) +
-        textureSampleLevel(source, bilinear, uv - offset, 0.0)) * w;
+      let offset = P.direction * ((x1 * w1 + x2 * w2) / w);
+      sum += (tap(at + offset) + tap(at - offset)) * w;
       weight += 2.0 * w;
     }
     return sum / weight;
@@ -889,7 +926,7 @@ fn blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   for (var k = -24; k <= 24; k++) {
     let x = f32(k) * step;
     let w = exp(-x * x / (2.0 * sigma * sigma));
-    sum += textureSampleLevel(source, bilinear, uv + P.direction * x / size, 0.0) * w;
+    sum += tap(at + P.direction * x) * w;
     weight += w;
   }
   return sum / weight;
@@ -978,12 +1015,12 @@ fn backlight(pos: vec2f, color: vec3f) -> vec3f {
 // (The old version read only the two farthest layers at one fixed offset, so the
 // deepest, most blurred plants cast the darkest shadow — backwards — and it read as a
 // grey-green ghost copy of the garden rather than a shadow.)
-fn shadowFrom(layer: texture_2d<f32>, uv: vec2f, index: f32, here: f32) -> f32 {
+fn shadowFrom(layer: i32, uv: vec2f, index: f32, here: f32) -> f32 {
   // Down and to the right in screen space, a little further for each layer back.
   let aspect = vec2f(U.viewport.y / U.viewport.x, 1.0);
   let reach = vec2f(0.55, 0.85) * aspect * (0.006 + 0.011 * index);
   // Blurred layers spread coverage thin; lifting it keeps their shadows solid at the core.
-  let caster = 1.0 - pow(1.0 - textureSampleLevel(layer, bilinear, uv - reach, 0.0).a, 2.0);
+  let caster = 1.0 - pow(1.0 - layerTap(layer, uv - reach).a, 2.0);
   // Near casters block more light; far ones let skylight fill in under them.
   let darkness = 1.2 - 0.15 * index;
   // Only what sits behind this caster receives its shadow.
@@ -1000,16 +1037,19 @@ fn castShadowAt(uv: vec2f, px: vec2i, here: f32) -> f32 {
   for (var k = 1; k <= 4; k++) {
     let at = clamp(px - vec2i(step * f32(k)), vec2i(0), size);
     let c = textureLoad(sceneColor, at, 0);
-    let d = textureLoad(sceneDistance, at, 0).r / max(c.a, 0.0001);
-    contact += c.a * max(1.0 - blurShare(d) * 4.0, 0.0) * 0.25;
+    // WEB PORT: most of the pane has no flower on it; nothing to add there.
+    if (c.a > 0.0) {
+      let d = textureLoad(sceneDistance, at, 0).r / max(c.a, 0.0001);
+      contact += c.a * max(1.0 - blurShare(d) * 4.0, 0.0) * 0.25;
+    }
   }
   contact = clamp(contact * 1.4, 0.0, 1.0) * smoothstep(0.3, 1.0, here);
   // Light left after every caster in turn: they stack the way real shadows do.
   var lit = 1.0 - contact;
-  lit *= 1.0 - shadowFrom(layer1, uv, 1.0, here);
-  lit *= 1.0 - shadowFrom(layer2, uv, 2.0, here);
-  lit *= 1.0 - shadowFrom(layer3, uv, 3.0, here);
-  lit *= 1.0 - shadowFrom(layer4, uv, 4.0, here);
+  lit *= 1.0 - shadowFrom(1, uv, 1.0, here);
+  lit *= 1.0 - shadowFrom(2, uv, 2.0, here);
+  lit *= 1.0 - shadowFrom(3, uv, 3.0, here);
+  lit *= 1.0 - shadowFrom(4, uv, 4.0, here);
   return 1.0 - lit;
 }
 
@@ -1017,8 +1057,7 @@ fn castShadowAt(uv: vec2f, px: vec2i, here: f32) -> f32 {
 // scene is already bright, the light behind the glass halos outward into the milk
 // instead of ending at the petal's edge. Gated by backlight — no light behind the
 // glass, no halo.
-fn haloAt(uv: vec2f) -> f32 {
-  let src = textureSampleLevel(layer2, bilinear, uv, 0.0);
+fn haloAt(src: vec4f) -> f32 {
   let lum = dot(src.rgb, vec3f(0.3333));
   return smoothstep(0.35, 0.9, lum) * U.backlight;
 }
@@ -1068,32 +1107,53 @@ fn over(top: vec4f, below: vec3f) -> vec3f {
   return top.rgb + below * (1.0 - top.a);
 }
 
+// WEB PORT: what composite needs that depends only on the pixel and the settings, drawn once
+// per size: the relief's slope, the sheen and the glint on it; the sky behind the glass
+// (with the frost's milk) and the reflection on it.
+struct GlassStatic {
+  @location(0) a: vec4f,
+  @location(1) b: vec4f,
+}
+
+@fragment
+fn glassStatic(@builtin(position) pos: vec4f) -> GlassStatic {
+  let slope = reliefSlope(pos.xy);
+  let sheen = cellNoise(pos.xy / (${SHEEN_SIZE.toFixed(2)} * U.viewport.z)) - 0.5;
+  // The sky through the window: the glass colour low down, where the haze sits, giving
+  // way to the sky-top colour high up — a gradient, not a flat tint.
+  var sky = backdropAt(pos.xy);
+  // Bare glass is the frost at its deepest, so the veiled back plants melt into it.
+  sky = mix(sky, milkAt(pos.xy), 0.25 * clamp(U.veil, 0.0, 1.0));
+  return GlassStatic(vec4f(slope, sheen, glint(slope)), vec4f(sky, shine(pos.xy) * U.shine));
+}
+
 // Stacks the glass, then the layers from farthest to nearest, then the sharp layer at the glass.
 @fragment
 fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let here = clamp(vec2i(pos.xy), vec2i(0), vec2i(U.viewport.xy) - 1);
+  // WEB PORT: the unchanging parts of the glass (glassStatic).
+  let still = textureLoad(glassA, here, 0);
+  let backdrop = textureLoad(glassB, here, 0);
   // The relief bends what's behind it, so everything is read from a slightly shifted spot.
-  let slope = reliefSlope(pos.xy);
+  let slope = still.xy;
   // How much this pixel is a flower touching the glass, read before any refraction.
   // A surface pressed on the pane sits at the relief itself, so the relief bends it
   // far less than what's behind, and the pane's sparkle and grain lie lighter on it.
-  let here = clamp(vec2i(pos.xy), vec2i(0), vec2i(U.viewport.xy) - 1);
   let hereCover = textureLoad(sceneColor, here, 0).a;
   let hereDistance = textureLoad(sceneDistance, here, 0).r / max(hereCover, 0.0001);
   let pressed = (1.0 - smoothstep(${(CLEAR_DEPTH * 0.5).toFixed(3)}, ${(CLEAR_DEPTH * 1.8).toFixed(3)}, hereDistance)) * hereCover;
   let bent = pos.xy + slope * ${BUMP_REFRACTION.toFixed(2)} * U.viewport.z * U.texture * (1.0 - 0.7 * pressed);
   let uv = bent / U.viewport.xy;
-  // The sky through the window: the glass colour low down, where the haze sits, giving
-  // way to the sky-top colour high up — a gradient, not a flat tint.
-  var color = backdropAt(pos.xy);
-  // Bare glass is the frost at its deepest, so the veiled back plants melt into it.
-  color = mix(color, milkAt(pos.xy), 0.25 * clamp(U.veil, 0.0, 1.0));
+  // The sky through the window, veiled by the frost (glassStatic).
+  var color = backdrop.rgb;
   // flowerOpacity: the layers hold premultiplied colour and coverage, so scaling them
   // makes the plants genuinely see-through — the sky and glass show through them.
   let opacity = clamp(U.flowerOpacity, 0.0, 1.0);
-  let l4 = textureSampleLevel(layer4, bilinear, uv, 0.0) * opacity;
-  let l3 = textureSampleLevel(layer3, bilinear, uv, 0.0) * opacity;
-  let l2 = textureSampleLevel(layer2, bilinear, uv, 0.0) * opacity;
-  let l1 = textureSampleLevel(layer1, bilinear, uv, 0.0) * opacity;
+  let l4 = layerTap(4, uv) * opacity;
+  let l3 = layerTap(3, uv) * opacity;
+  let raw2 = layerTap(2, uv);
+  let l2 = raw2 * opacity;
+  let l1 = layerTap(1, uv) * opacity;
   color = over(l4, color);
   color = over(l3, color);
   color = over(l2, color);
@@ -1101,7 +1161,9 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let px = clamp(vec2i(bent), vec2i(0), vec2i(U.viewport.xy) - 1);
   let sharp = textureLoad(sceneColor, px, 0);
   let distance = textureLoad(sceneDistance, px, 0).r / max(sharp.a, 0.0001);
-  let l0 = sharp * share(0.0, distance) * opacity;
+  // WEB PORT: where no flower is near the glass, the sharp layer is empty.
+  var l0 = vec4f(0.0);
+  if (sharp.a > 0.0) { l0 = sharp * share(0.0, distance) * opacity; }
   color = over(l0, color);
   // How deep this pixel sits, in layers (0 at the glass, 4 at the back, bare glass behind
   // everything), read from what's actually seen: each layer weighted by its blurred
@@ -1123,11 +1185,11 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // ring of offsets, over the same sky, and blended in by depth: bare glass and far
   // plants take it fully, anything near the glass barely at all, so contact stays crisp.
   let reach = vec2f(0.035 * U.viewport.y / U.viewport.x, 0.035);
-  var wide = textureSampleLevel(layer4, bilinear, uv, 0.0) * 0.2 * opacity;
-  wide += textureSampleLevel(layer4, bilinear, uv + reach * vec2f(1.0, 0.0), 0.0) * 0.2 * opacity;
-  wide += textureSampleLevel(layer4, bilinear, uv + reach * vec2f(-1.0, 0.0), 0.0) * 0.2 * opacity;
-  wide += textureSampleLevel(layer4, bilinear, uv + reach * vec2f(0.0, 1.0), 0.0) * 0.2 * opacity;
-  wide += textureSampleLevel(layer4, bilinear, uv + reach * vec2f(0.0, -1.0), 0.0) * 0.2 * opacity;
+  var wide = l4 * 0.2;
+  wide += layerTap(4, uv + reach * vec2f(1.0, 0.0)) * 0.2 * opacity;
+  wide += layerTap(4, uv + reach * vec2f(-1.0, 0.0)) * 0.2 * opacity;
+  wide += layerTap(4, uv + reach * vec2f(0.0, 1.0)) * 0.2 * opacity;
+  wide += layerTap(4, uv + reach * vec2f(0.0, -1.0)) * 0.2 * opacity;
   // Over the scene itself, not half-mixed with the pale glass colour, which whitened the sky.
   let glow = over(wide, color);
   let depth = clamp(hereLayer / (LAYERS - 1.0), 0.0, 1.0);
@@ -1143,11 +1205,11 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let shadow = castShadowAt(uv, px, hereLayer) * clamp(U.castShadow, 0.0, 1.0) * 0.9;
   color = mix(color, color * vec3f(0.42, 0.5, 0.64), shadow);
 
-  let sheen = cellNoise(pos.xy / (${SHEEN_SIZE.toFixed(2)} * U.viewport.z)) - 0.5;
+  let sheen = still.z;
   // Inside the reflection the grid's edges catch more light and sparkle.
-  let reflection = shine(pos.xy) * U.shine;
+  let reflection = backdrop.a;
   let surface = U.texture * (1.0 - 0.5 * pressed);
-  let sparkle = glint(slope) * 0.28 * U.sparkle * surface * (1.0 + 2.5 * reflection);
+  let sparkle = still.w * 0.28 * U.sparkle * surface * (1.0 + 2.5 * reflection);
   color = max(color * (1.0 + 0.08 * sheen * surface) + vec3f(sparkle), vec3f(0.0));
   color = backlight(pos.xy, color);
   // The low sun: it lights the frost itself, so it lands on everything behind the pane
@@ -1173,7 +1235,7 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // Each cushion of the glass catches the low sun on its own: the faces turned toward
     // it flare gold and their far edges fall into shadow, so in the light the pane reads
     // as glittering hammered glass rather than an even grid.
-    let g = glint(slope);
+    let g = still.w;
     // Stronger than the texture alone: in direct sun the pane's relief jumps out.
     let catchLight = min(sunLight * 1.4, 1.0) * clamp(U.texture * 1.6, 0.0, 1.0);
     color *= 1.0 - 0.3 * max(-g, 0.0) * catchLight;
@@ -1183,7 +1245,7 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     color += vec3f(1.0, 0.97, 0.9) * crest * catchLight * smoothstep(0.35, 0.85, sunLight) * 3.0;
   }
   // And the light halos around the brightest blooms, bleeding into the milk.
-  color += vec3f(1.0, 0.98, 0.92) * (haloAt(uv) * 0.3);
+  color += vec3f(1.0, 0.98, 0.92) * (haloAt(raw2) * 0.3);
 
   // Glass away from the reflection sits a shade darker, so the reflected light reads even over
   // pale glass; the reflection then adds on top, like a screen blend.
@@ -1197,3 +1259,43 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   return vec4f(mono(out), 1.0);
 }
 `;
+
+/**
+ * WEB PORT: the scene shader for the full-resolution glass pass on GPUs with clip distances:
+ * vsNear cuts every triangle where it passes NEAR_DISTANCE behind the glass, so what lies
+ * beyond is never rasterized at all. fsGlass leaves the same part empty without it.
+ */
+export const NEAR_SCENE_SHADER = /* wgsl */ `enable clip_distances;
+${SCENE_SHADER}
+struct NearOut {
+  @builtin(position) clip: vec4f,
+  @location(0) world: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) @interpolate(flat) part: u32,
+  @location(3) shade: f32,
+  @location(4) across: f32,
+  @location(5) occlusion: f32,
+  @location(6) @interpolate(flat) color: u32,
+  @location(7) seed: f32,
+  @builtin(clip_distances) cull: array<f32, 1>,
+}
+
+@vertex
+fn vsNear(v: VertexIn) -> NearOut {
+  let o = vertexOut(v);
+  // Positive while within NEAR_DISTANCE of the glass. World z is linear across a triangle,
+  // so the cut falls exactly where fsGlass would stop drawing.
+  let keep = NEAR_DISTANCE - (${GLASS_Z.toFixed(2)} - o.world.z);
+  return NearOut(o.clip, o.world, o.normal, o.part, o.shade, o.across, o.occlusion, o.color, o.seed, array<f32, 1>(keep));
+}
+`;
+
+/** WEB PORT: the glass's depths and the wind's reach, for near.ts. */
+export const GLASS_DEPTHS = {
+  glassZ: GLASS_Z,
+  clearDepth: CLEAR_DEPTH,
+  farDistance: FAR_DISTANCE,
+  blurRise: BLUR_RISE,
+  blurEaseIn: BLUR_EASE_IN,
+  bend: BEND,
+} as const;
