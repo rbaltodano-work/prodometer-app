@@ -30,12 +30,15 @@
    */
   --bg: #f5f4f1;
   --surface: #ffffff;
+  --task-card-surface: #f6f5f2;
   --surface-sunken: #ecebe6;
   --surface-hover: #ebe9e4;
   --surface-selected: #e3e0da;
   --surface-hover-on-card: #f7f6f3;
   --border: #e9e7e2;
   --border-strong: #d8d5ce;
+  --canvas-surface: #efeeea;
+  --canvas-dot: #ddd9d3;
 
   /* Text, in warm greys to match */
   --text: #1a1918;
@@ -74,6 +77,10 @@
   --status-blocked-soft: #fcedec;
   --status-attention: #8f5200;
   --status-attention-soft: #fcf2e1;
+  --sidebar-attention-fill: var(--status-attention);
+  --sidebar-attention-text: var(--surface);
+  --sidebar-blocked-fill: var(--status-blocked);
+  --sidebar-blocked-text: var(--surface);
   --status-review: #5d45c9;
   --status-review-soft: #f0edfc;
   --status-ok: #1c7347;
@@ -139,8 +146,11 @@
   --text-2xl: 26px;    /* figures */
   --text-ring: 32px;   /* the figure in the middle of a progress ring */
   --text-display: 40px; /* the Overview greeting */
-  --project-body-offset: 94px; /* space between a project's tab bar and its content */
-  --text-project-title: 48px; /* a project's name at the top of its Overview */
+  --project-body-offset: 32px; /* space between a project's tab bar and its content */
+  --text-project-title: 42px; /* a project's name at the top of its Overview */
+  --project-about-width: 450px;
+  --project-overview-padding: 84px;
+  --overview-progress-ring-size: 96px;
   --leading-tight: 1.2;
   --leading-normal: 1.5;
   --weight-normal: 400;
@@ -245,7 +255,12 @@
   --stagger-fold: 30ms;       /* between one folding row and the next */
   --stagger-cards: 90ms;      /* between one project card rising in and the next */
   --duration-tree-row: 55ms;  /* the commit graph drawing itself through one row, bottom to top */
+  --canvas-block-width: 520px;
+  --canvas-dot-gap: 14px;      /* between dot centers on the Overview board */
+  --canvas-dot-radius: 0.75px;
+  --canvas-dot-edge: 1.15px;
   --board-column-width: 272px; /* narrowest a board column (and its cards) may get */
+  --board-column-min: 200px;   /* narrowest a Tasks board column may get before the columns wrap onto another row */
   --drag-tilt: 8deg;            /* how far a carried board card leans clockwise */
   --drop-line-weight: 3px;      /* the line marking where a dragged card will land */
   --commit-row-height: 40px; /* one commit in a repository's history; commitGraph's ROW matches it */
@@ -270,12 +285,15 @@
 
   --bg: #151515;
   --surface: #1d1d1d;
+  --task-card-surface: #191919;
   --surface-sunken: #121212;
   --surface-hover: #242424;
   --surface-selected: #2c2c2c;
   --surface-hover-on-card: #262626;
   --border: #2b2b2b;
   --border-strong: #3b3b3b;
+  --canvas-surface: #101010;
+  --canvas-dot: #2b2b2b;
 
   --text: #eeeeee;
   --text-secondary: #a9a9a9;
@@ -306,6 +324,10 @@
   --status-blocked-soft: #361c1b;
   --status-attention: #e3a64a;
   --status-attention-soft: #33260f;
+  --sidebar-attention-fill: var(--status-attention-soft);
+  --sidebar-attention-text: var(--status-attention);
+  --sidebar-blocked-fill: var(--status-blocked-soft);
+  --sidebar-blocked-text: var(--status-blocked);
   --status-review: #ab9bff;
   --status-review-soft: #252040;
   --status-ok: #62c492;
@@ -344,12 +366,15 @@
 
     --bg: #151515;
     --surface: #1d1d1d;
+    --task-card-surface: #191919;
     --surface-sunken: #121212;
     --surface-hover: #242424;
     --surface-selected: #2c2c2c;
     --surface-hover-on-card: #262626;
     --border: #2b2b2b;
     --border-strong: #3b3b3b;
+    --canvas-surface: #101010;
+    --canvas-dot: #2b2b2b;
 
     --text: #eeeeee;
     --text-secondary: #a9a9a9;
@@ -380,6 +405,10 @@
     --status-blocked-soft: #361c1b;
     --status-attention: #e3a64a;
     --status-attention-soft: #33260f;
+    --sidebar-attention-fill: var(--status-attention-soft);
+    --sidebar-attention-text: var(--status-attention);
+    --sidebar-blocked-fill: var(--status-blocked-soft);
+    --sidebar-blocked-text: var(--status-blocked);
     --status-review: #ab9bff;
     --status-review-soft: #252040;
     --status-ok: #62c492;

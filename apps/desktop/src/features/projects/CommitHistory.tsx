@@ -10,9 +10,10 @@
 // When the history first appears the graph draws itself from the oldest commit up to the
 // newest, one row after another (styles under "Commit history" in app.css).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { RepositoryCommit } from '../../domain/types';
+import { useLoad } from '../../app/client';
+import type { Id, RepositoryCommit, RepositoryDiffLine } from '../../domain/types';
 import { formatDateTime, plural, timeAgo } from '../../ui/format';
 import { layoutGraph, type GraphRow } from '../../ui/commitGraph';
 
@@ -24,6 +25,8 @@ const CORNER = 6;
 const GRAPH_COLORS = 6;
 /** Rows shown before "Show earlier commits". */
 const FIRST_SHOWN = 12;
+const PREVIEW_LINES = 6;
+const DIFF_PREFIX: Record<RepositoryDiffLine['kind'], string> = { added: '+', removed: '−', context: ' ' };
 /**
  * How long the card waits after the pointer leaves a commit's graph before it closes. A
  * pointer moving down the narrow graph column often strays off it for a moment; the wait
@@ -97,14 +100,54 @@ function changedText(commit: RepositoryCommit): string {
   return commit.filesChanged === 0 ? 'No files changed' : `${plural(commit.filesChanged, 'file')} changed`;
 }
 
-function CommitCard({ commit, row, leaving, cardRef, onLeft }: { commit: RepositoryCommit; row: number; leaving: boolean; cardRef: RefObject<HTMLDivElement | null>; onLeft: () => void }) {
+function CommitDiffPreview({ repositoryId, hash }: { repositoryId: Id; hash: string }) {
+  const diff = useLoad(['repositoryDiff', repositoryId, { source: 'commit', commit: hash }],
+    (client) => client.repositoryDiff(repositoryId, { source: 'commit', commit: hash }));
+  const result = diff.data;
+  if (!result) return <p className="commit-diff-preview faint">{diff.error ? 'Could not read this diff.' : 'Reading diff…'}</p>;
+  if (result.state !== 'ok') return <p className="commit-diff-preview faint">{result.message ?? 'Diff unavailable.'}</p>;
+
+  const file = result.files.find((entry) => entry.hunks.some((hunk) => hunk.lines.length > 0));
+  const lines = file?.hunks.flatMap((hunk) => hunk.lines.filter((line) => line.kind !== 'context')) ?? [];
+  const remainingFiles = result.files.length + result.omittedFiles - (file ? 1 : 0);
+  return (
+    <div className="commit-diff-preview">
+      {file ? (
+        <>
+          <p className="commit-diff-path mono" title={file.path}>{file.path}</p>
+          <pre className="commit-diff-lines"><code>
+            {lines.slice(0, PREVIEW_LINES).map((line, index) => (
+              <span key={index} className={line.kind === 'added' ? 'commit-added' : 'commit-removed'}>
+                {DIFF_PREFIX[line.kind]} {line.text}
+              </span>
+            ))}
+          </code></pre>
+          {lines.length > PREVIEW_LINES || file.truncated ? <p className="faint">More changes in this file.</p> : null}
+        </>
+      ) : remainingFiles === 0 ? <p className="faint">No files changed.</p> : <p className="faint">No text changes to preview.</p>}
+      {remainingFiles > 0 ? <p className="faint">{plural(remainingFiles, file ? 'more file changed' : 'file changed', file ? 'more files changed' : 'files changed')}</p> : null}
+    </div>
+  );
+}
+
+function CommitCard({ commit, row, leaving, cardRef, onLeft, diffRepositoryId, tooltipId }: {
+  commit: RepositoryCommit;
+  row: number;
+  leaving: boolean;
+  cardRef: RefObject<HTMLDivElement | null>;
+  onLeft: () => void;
+  diffRepositoryId?: Id;
+  tooltipId: string;
+}) {
   const className = ['commit-card', leaving ? 'commit-card-leaving' : ''].filter(Boolean).join(' ');
   return (
     <div
       ref={cardRef}
       className={className}
       style={{ '--commit-row': row } as CSSProperties}
-      aria-hidden="true"
+      id={diffRepositoryId ? tooltipId : undefined}
+      role={diffRepositoryId ? 'tooltip' : undefined}
+      aria-hidden={diffRepositoryId ? undefined : true}
       // Closing is a transition, not an animation, so reopening part-way through turns it
       // round from where it is instead of starting the entrance again from nothing.
       onTransitionEnd={(event) => {
@@ -127,18 +170,15 @@ function CommitCard({ commit, row, leaving, cardRef, onLeft }: { commit: Reposit
         <span className="spacer" />
         <span className="mono faint">{commit.shortHash}</span>
       </div>
+      {diffRepositoryId ? <CommitDiffPreview repositoryId={diffRepositoryId} hash={commit.hash} /> : null}
     </div>
   );
 }
 
-/**
- * `limit` shows only that many of the newest commits, with no way to show more: for a
- * glance elsewhere, such as the project overview. The graph is still laid out from every
- * commit, so a branch line that carries on below the last row is drawn running off it.
- */
-export function CommitHistory({ commits, label, limit }: { commits: RepositoryCommit[]; label: string; limit?: number }) {
+export function CommitHistory({ commits, label, diffRepositoryId }: { commits: RepositoryCommit[]; label: string; diffRepositoryId?: Id }) {
+  const tooltipId = useId();
   const graph = useMemo(() => layoutGraph(commits), [commits]);
-  const [shown, setShown] = useState(limit ?? FIRST_SHOWN);
+  const [shown, setShown] = useState(FIRST_SHOWN);
   /** The commit whose card is open, or null. */
   const [active, setActive] = useState<number | null>(null);
   /** The commit the card shows: the open one, or the last one while the card settles out. */
@@ -175,6 +215,11 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
   // Before paint, so the card never shows at its unplaced position.
   useLayoutEffect(() => {
     place();
+    const card = cardRef.current;
+    if (!card || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(place);
+    observer.observe(card);
+    return () => observer.disconnect();
   }, [place, shown]);
 
   // Scrolling the list (or anything around it) moves the row under the card, so the card
@@ -237,6 +282,7 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
                 // The oldest row shown draws first, the newest last.
                 style={{ '--draw-step': visible.length - 1 - i } as CSSProperties}
                 tabIndex={0}
+                aria-describedby={active === i && diffRepositoryId ? tooltipId : undefined}
                 onFocus={() => open(i)}
                 onBlur={() => close()}
                 onKeyDown={(event) => {
@@ -260,10 +306,10 @@ export function CommitHistory({ commits, label, limit }: { commits: RepositoryCo
           modal dialog it stays in the dialog, or it would sit under it.
         */}
         {cardCommit && carded !== null
-          ? createPortal(<CommitCard commit={cardCommit} row={carded} leaving={leaving} cardRef={cardRef} onLeft={() => setCarded(null)} />, rowsRef.current?.closest('dialog') ?? document.body)
+          ? createPortal(<CommitCard commit={cardCommit} row={carded} leaving={leaving} cardRef={cardRef} onLeft={() => setCarded(null)} diffRepositoryId={diffRepositoryId} tooltipId={tooltipId} />, rowsRef.current?.closest('dialog') ?? document.body)
           : null}
       </div>
-      {limit === undefined && commits.length > shown ? (
+      {commits.length > shown ? (
         <button className="button button-quiet button-small commit-more" type="button" onClick={() => setShown(commits.length)}>
           Show {plural(commits.length - shown, 'earlier commit')}
         </button>

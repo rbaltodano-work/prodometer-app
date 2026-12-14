@@ -31,6 +31,7 @@ import {
   CircleOff,
   Flower2,
   Grip,
+  GripHorizontal,
   Clock,
   CloudRain,
   CloudSun,
@@ -149,6 +150,7 @@ export const MOVE_DOWN_ICON = ArrowDown;
 export const DELETE_ICON = Trash2;
 /** Back up one level, such as from a project to the Projects page. */
 export const BACK_ICON = ArrowLeft;
+export const MOVE_ICON = GripHorizontal;
 
 export const REPORT_ICON = FileText;
 
@@ -162,7 +164,7 @@ export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = {
 
 /** A task board's animated background (app/boardBackground.ts). */
 export const BOARD_BACKGROUND_ICON: Record<BoardBackgroundKind, LucideIcon> = { off: CircleOff, ascii: Binary, dots: Grip, gradient: Palette, garden: Flower2 };
-export const GARDEN_VARIANT_ICON: Record<GardenVariant, LucideIcon> = { clear: CloudSun, golden: Sunset, sunny: Sun, autumn: Leaf, rainy: CloudRain };
+export const GARDEN_VARIANT_ICON: Record<GardenVariant, LucideIcon> = { clear: CloudSun, golden: Sunset, sunny: Sun, autumn: Leaf, rainy: CloudRain, midnight: Moon };
 
 export const PRIORITY_ICON: Record<Priority, LucideIcon> = { low: ChevronsDown, medium: Equal, high: ChevronsUp, urgent: CircleAlert };
 

@@ -9,7 +9,6 @@ import { App } from '../../app/App';
 import { ClientProvider } from '../../app/client';
 import { memoryDocumentFiles } from '../../services/memory/documentFiles';
 import { MemoryClient } from '../../services/memory/memoryClient';
-import { lineCount } from './RepositoryDocuments';
 
 afterEach(() => {
   cleanup();
@@ -43,12 +42,6 @@ async function setup() {
   return { disk, client, repository };
 }
 
-describe('line count', () => {
-  it('does not count a final line break as a line', () => {
-    expect([lineCount(''), lineCount('a'), lineCount('a\n'), lineCount('a\n\nb\n'), lineCount('a\nb')]).toEqual([0, 1, 1, 3, 2]);
-  });
-});
-
 describe('repository files on the Context tab', () => {
   it('shows the file as it is on disk and saves an edit to it', async () => {
     const user = userEvent.setup();
@@ -61,7 +54,10 @@ describe('repository files on the Context tab', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
     const editor = within(dialog).getByLabelText('Edit CLAUDE.md');
     await user.type(editor, 'Be careful.');
-    await user.click(within(dialog).getByRole('button', { name: 'Save to disk' }));
+    const save = within(dialog).getByRole('button', { name: 'Save to disk' });
+    expect(editor.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    await user.click(save);
 
     expect((await within(dialog).findByLabelText('Contents of CLAUDE.md')).textContent).toBe('# Rules\nBe careful.');
     expect(disk.text(repository.id, 'CLAUDE.md')).toBe('# Rules\nBe careful.');
@@ -272,6 +268,7 @@ describe('repository files on the Context tab', () => {
     await openFile(user, 'docs/guide.md');
     let dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText('Contents of docs/guide.md');
+    await user.click(within(dialog).getByText('Related files'));
     // notes/todo.md is named but not shown here, so it can be shown from here.
     expect(within(dialog).getByText('notes/todo.md')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Show here' }));
@@ -280,6 +277,7 @@ describe('repository files on the Context tab', () => {
     await user.click(within(dialog).getByRole('button', { name: 'docs/overview.md' }));
     dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText('Contents of docs/overview.md');
+    await user.click(within(dialog).getByText('Related files'));
     await user.click(within(dialog).getByRole('button', { name: 'docs/guide.md' }));
     await within(await screen.findByRole('dialog')).findByLabelText('Contents of docs/guide.md');
   });

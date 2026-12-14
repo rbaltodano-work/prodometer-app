@@ -29,7 +29,7 @@ type AssigneeFilter = 'anyone' | 'me' | 'agents' | 'unassigned';
 
 const BACKGROUND_LABEL: Record<BoardBackgroundKind, string> = { off: 'No background', ascii: 'ASCII background', dots: 'Dot background', gradient: 'Gradient background', garden: 'Garden background' };
 const GRADIENT_PALETTE_LABEL: Record<GradientPalette, string> = { dawn: 'Dawn', lagoon: 'Lagoon', daisy: 'Daisy', bloom: 'Bloom', custom: 'Custom' };
-const GARDEN_VARIANT_LABEL: Record<GardenVariant, string> = { clear: 'Clear sky', golden: 'Golden hour', sunny: 'Midday sun', autumn: 'Autumn', rainy: 'Rain' };
+const GARDEN_VARIANT_LABEL: Record<GardenVariant, string> = { clear: 'Clear sky', golden: 'Golden hour', sunny: 'Midday sun', autumn: 'Autumn', rainy: 'Rain', midnight: 'Midnight' };
 
 /**
  * The background menu: the gradient's colors and the garden's weathers sit in submenus. Each

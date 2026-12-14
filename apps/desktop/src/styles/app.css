@@ -81,6 +81,14 @@ a {
   line-height: 1.55;
 }
 
+.document-dialog .dialog-title {
+  overflow-wrap: anywhere;
+}
+
+.document-links > summary {
+  width: fit-content;
+}
+
 /*
  * Repository documents as pages (features/context/RepositoryDocuments.tsx). Each folder is
  * a sunken shelf; each file a small sheet on it with a folded corner, its name and its
@@ -268,16 +276,11 @@ a {
   z-index: 1;
 }
 
-.doc-dialog-title {
-  font-size: var(--text-md);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-tight);
-}
-
 .doc-related {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-4);
+  margin-top: var(--space-2);
 }
 
 .doc-chips {
@@ -1437,6 +1440,12 @@ button.doc-chip:disabled {
   overflow-y: auto;
 }
 
+.dialog-footer {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-4);
+  box-shadow: var(--shadow-divider-top);
+}
+
 /* ---- New project dialog (features/projects/ProjectForm.tsx) --------------------------
  * The dialog settles in from 105% as quickly as it leaves (--duration-popup). Over the longer
  * --duration-folder-arrive the folder at its top plays the Easement Map's "folder drop"
@@ -1845,12 +1854,6 @@ button.doc-chip:disabled {
   align-self: start;
 }
 
-/* The top of a project's Overview: the About block in the left half, Progress in the right,
- * each as tall as its own content. */
-.project-top {
-  align-items: start;
-}
-
 /* The Progress card: the ring, and beside it what it counts and how to change it. */
 .progress-summary {
   display: grid;
@@ -1860,6 +1863,7 @@ button.doc-chip:disabled {
 }
 
 .progress-detail {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1894,36 +1898,24 @@ button.doc-chip:disabled {
   width: auto;
 }
 
-/* The Report card (features/projects/ProjectReport.tsx): what the progress report says for
- * a period, under the range it covers. */
-.report-range {
-  margin-bottom: var(--space-4);
-  color: var(--text-tertiary);
-  font-size: var(--text-sm);
-}
-
-.report-side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.report-figures {
+.progress-module {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-.report-figures .figure-label {
-  line-height: var(--leading-tight);
-}
-
-.report-lists {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-4);
-  margin-top: var(--space-5);
+}
+
+.progress-group {
+  padding-top: var(--space-3);
+  box-shadow: var(--shadow-divider-top);
+}
+
+.progress-group-title {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.progress-report-button {
+  justify-content: center;
 }
 
 .report-heading {
@@ -1964,19 +1956,6 @@ a.report-task-title:hover {
 .report-more {
   margin-top: var(--space-1);
   font-size: var(--text-sm);
-}
-
-.report-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.report-counts strong {
-  font-weight: var(--weight-semibold);
 }
 
 /* A progress ring (ui/ProgressRing.tsx). Arcs draw in from their start, one after another;
@@ -2041,41 +2020,206 @@ a.report-task-title:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.progress-ring-of {
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-}
-
-/* Under them: the Up next cards at a board column's width, Milestones beside them. */
-.project-next-row {
-  display: grid;
-  grid-template-columns: var(--board-column-width) minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: start;
+/* The project heading and board share an inset dotted surface. */
+.overview-panel {
+  padding: var(--project-overview-padding);
+  border-radius: var(--radius-lg);
+  background-color: var(--canvas-surface);
+  background-image: radial-gradient(circle, var(--canvas-dot) var(--canvas-dot-radius), transparent var(--canvas-dot-edge));
+  background-size: var(--canvas-dot-gap) var(--canvas-dot-gap);
+  background-position: calc(var(--canvas-dot-gap) / -2) calc(var(--canvas-dot-gap) / -2);
 }
 
 @media (max-width: 720px) {
-  .project-next-row {
-    grid-template-columns: minmax(0, 1fr);
+  .overview-panel {
+    padding: var(--space-4);
   }
 }
 
-/* The facts sit under the purpose, in the same bare block. */
-.project-about-facts {
+/* Cards are placed from the corner of the board inside the panel. */
+.canvas {
+  position: relative;
+  container-type: inline-size;
+  min-height: 100%;
+}
+
+.canvas[data-carrying="true"] {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.project-about + .canvas {
   margin-top: var(--space-4);
 }
 
-.project-about {
+.canvas-block {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: min(100%, var(--canvas-block-width));
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  cursor: grab;
+  transition: transform var(--duration-drag) var(--ease), box-shadow var(--duration-fast) var(--ease);
+}
+
+.canvas-block > .column .card-still {
+  background: var(--surface);
+  box-shadow: var(--shadow-control), var(--shadow-card);
+}
+
+.canvas-block > :is(.section, .column) {
+  background: none;
+  box-shadow: none;
+}
+
+.overview-module-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.overview-module-link:hover,
+.overview-module-link:focus-visible {
+  text-decoration: underline;
+}
+
+.canvas-block[data-empty="true"] {
+  visibility: hidden;
+}
+
+@container (min-width: 750px) {
+  .canvas-block {
+    width: min(var(--canvas-block-width), round(down, calc((100% - var(--space-10)) / 2), 1px));
+  }
+}
+
+@container (min-width: 1080px) {
+  .canvas-block {
+    width: min(var(--canvas-block-width), round(down, calc((100% - 2 * var(--space-10)) / 3), 1px));
+  }
+}
+
+.canvas-block[data-dragging="true"] {
+  transition: box-shadow var(--duration-fast) var(--ease);
+  box-shadow: var(--shadow-control), var(--shadow-popover);
+  cursor: grabbing;
+}
+
+/* Controls inside a block keep their own pointer. */
+.canvas-block :is(input, textarea, select, button, a, label, .card) {
+  cursor: auto;
+}
+
+.canvas-block :is(button, a, label, .card) {
+  cursor: pointer;
+}
+
+/* The handle: a small pill above the block's top edge, shown on hover and on focus. */
+.canvas-block > .canvas-handle {
+  position: absolute;
+  top: calc(var(--control-height-sm) / -2);
+  left: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--control-height-compact);
+  height: var(--control-height-sm);
+  translate: -50% 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--text-tertiary);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.canvas-block > .canvas-handle svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+.canvas-block:hover > .canvas-handle,
+.canvas-block[data-dragging="true"] > .canvas-handle,
+.canvas-block > .canvas-handle:focus-visible {
+  opacity: 1;
+}
+
+.canvas-block .progress-summary {
+  gap: var(--space-2) var(--space-4);
+}
+
+.progress-summary .progress-ring {
+  width: var(--overview-progress-ring-size);
+  height: var(--overview-progress-ring-size);
+}
+
+.canvas-block .progress-detail > .inline-form {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.plain-list.overview-milestones > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  row-gap: 0;
+}
+
+.overview-milestones > li > .faint {
+  grid-column: 1;
+  font-size: var(--text-xs);
+}
+
+.overview-milestones > li > .button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.overview-milestone-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  margin-top: var(--space-3);
+}
+
+.overview-milestone-form > :first-child {
+  grid-column: 1 / -1;
+}
+
+.project-header-status {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2);
-  width: 100%;
+}
+
+.project-header .actions {
+  max-width: 100%;
+}
+
+.project-about {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  align-items: center;
+  max-inline-size: var(--project-about-width);
+}
+
+.project-about > :first-child {
+  grid-row: span 2;
+  align-self: start;
+  margin-top: var(--space-1);
+}
+
+.project-about > :not(:first-child) {
+  grid-column: 2;
 }
 
 .project-about-icon {
-  width: var(--icon-size-xl);
-  height: var(--icon-size-xl);
+  width: var(--icon-size-lg);
+  height: var(--icon-size-lg);
   color: var(--text-secondary);
 }
 
@@ -2118,7 +2262,7 @@ a.report-task-title:hover {
   resize: none;
   field-sizing: content;
   color: var(--text-secondary);
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   line-height: var(--leading-normal);
 }
 
@@ -2639,6 +2783,10 @@ a.row {
   padding-top: var(--space-4);
 }
 
+.page-body.project-overview {
+  padding-inline: var(--space-4);
+}
+
 .ambient {
   position: sticky;
   top: 0;
@@ -2825,18 +2973,16 @@ a.row {
 /* ---- Board ------------------------------------------------------------- */
 
 /*
- * One column per status, side by side. Columns never get narrower than
- * --board-column-width and share any extra room. When they do not all fit, the board
- * scrolls sideways inside the page rather than squeezing the cards.
+ * One column per status, side by side, sharing the page's width. The board never scrolls
+ * sideways: columns narrow to fit, and below --board-column-min the ones that do not fit
+ * wrap onto a second row (min(100%, …) keeps a single column within a very narrow page).
  */
 .board {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(var(--board-column-width), 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--board-column-min)), 1fr));
   gap: var(--space-3);
   align-items: start;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  min-width: 0;
   padding-bottom: var(--space-2);
 }
 
@@ -2974,7 +3120,7 @@ a.row {
   gap: var(--space-1);
   padding: var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--task-card-surface);
   box-shadow: var(--shadow-card);
   cursor: grab;
   touch-action: none;
@@ -4413,6 +4559,30 @@ a.nav-item {
   flex: 1;
 }
 
+.commit-diff-preview {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  box-shadow: var(--shadow-divider-top);
+  font-size: var(--text-xs);
+}
+
+.commit-diff-path,
+.commit-diff-lines span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.commit-diff-lines {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
 .commit-added {
   color: var(--status-ok);
   font-weight: var(--weight-medium);
@@ -4438,25 +4608,33 @@ a.nav-item {
 }
 
 /*
- * The project Overview's newest commits: each repository's name and branch over its rows.
- * Only three rows draw, in under 200ms, which the arriving page's fade would hide, so the
- * drawing waits for the page to arrive (--draw-start, see "The graph drawing itself").
+ * On the Overview, wait for the page to arrive before drawing the graph.
  */
 .recent-commits {
   --draw-start: var(--duration-page);
 }
 
-.recent-commits-head {
+.recent-commits .commit-history-rows {
+  overflow-x: auto;
+  padding-inline: var(--space-2);
+}
+
+.canvas-block .commit-history {
+  cursor: auto;
+}
+
+.overview-repo-state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-1);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
   color: var(--text-tertiary);
   font-size: var(--text-sm);
 }
 
-.recent-commits-name {
-  color: var(--text-secondary);
-  font-weight: var(--weight-medium);
+.overview-repository + .overview-repository {
+  padding-top: var(--space-3);
+  box-shadow: var(--shadow-divider-top);
 }
 

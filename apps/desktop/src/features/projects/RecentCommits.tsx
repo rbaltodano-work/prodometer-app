@@ -1,62 +1,59 @@
-// The newest commits of each repository linked to a project, for the project's Overview:
-// the same history graph as the Repositories tab, cut to the last few rows, with a link
-// there for the rest. Shown only when Git can be read and a repository is linked.
+// The Overview's repositories use the same commit history graph as the Repositories tab.
+// Linked repositories are listed even when Git is unavailable.
 
 import { useLoad } from '../../app/client';
 import { href } from '../../app/router';
 import type { ProjectDetail } from '../../domain/types';
 import { ErrorNote, Section } from '../../ui/components';
-import { BRANCH_ICON } from '../../ui/icons';
+import { BRANCH_ICON, REPOSITORY_ICON } from '../../ui/icons';
 import { CommitHistory } from './CommitHistory';
 import { statusBadge, useRepositoryStatuses } from './RepositoriesTab';
-
-/** How many of each repository's newest commits the Overview shows. */
-const SHOWN = 3;
 
 export function RecentCommitsSection({ detail }: { detail: ProjectDetail }) {
   const capabilities = useLoad(['capabilities'], (c) => c.capabilities());
   const statuses = useRepositoryStatuses(detail);
-  if (!capabilities.data?.localGit || detail.repositories.length === 0) return null;
 
   const byId = new Map((statuses.data ?? []).map((s) => [s.repositoryId, s]));
-  const several = detail.repositories.length > 1;
+  const canReadGit = capabilities.data?.localGit;
 
   return (
-    <Section
-      title="Recent commits"
-      actions={
-        <a className="button button-quiet button-small" href={href(`/projects/${detail.project.id}/repositories`)}>
-          All repositories
-        </a>
-      }
-    >
-      {statuses.error ? <ErrorNote error={statuses.error} /> : null}
+    <Section title={<a className="overview-module-link" href={href(`/projects/${detail.project.id}/repositories`)}>Repositories</a>}>
+      {canReadGit && statuses.error ? <ErrorNote error={statuses.error} /> : null}
+      {detail.repositories.length === 0 ? <p className="faint">No repositories linked.</p> : null}
       <div className="stack recent-commits">
         {detail.repositories.map((repository) => {
-          const status = byId.get(repository.id);
+          const status = canReadGit ? byId.get(repository.id) : undefined;
           const read = status?.state === 'ok' ? status : null;
+          const badge = statusBadge(status);
           return (
-            <div key={repository.id}>
-              {several || read?.branch ? (
-                <div className="recent-commits-head">
-                  {several ? <span className="recent-commits-name">{repository.name}</span> : null}
-                  {read?.branch ? (
+            <div className="overview-repository" key={repository.id}>
+              <div className="repo-head">
+                <REPOSITORY_ICON className="repo-icon" aria-hidden="true" />
+                <div className="row-main">
+                  <div className="row-title">{repository.name}</div>
+                  {repository.role ? <div className="row-sub">{repository.role}</div> : null}
+                </div>
+              </div>
+              {read ? (
+                <div className="overview-repo-state">
+                  {read.branch ? (
                     <span className="repo-branch">
                       <BRANCH_ICON className="icon-sm" aria-hidden="true" />
                       <span className="mono">{read.branch}</span>
                     </span>
                   ) : null}
+                  <span className={badge.className}>{badge.label}</span>
                 </div>
               ) : null}
               {read ? (
                 read.recentCommits.length === 0 ? (
                   <div className="faint">No commits yet.</div>
                 ) : (
-                  <CommitHistory commits={read.recentCommits} label={`Recent commits of ${repository.name}`} limit={SHOWN} />
+                  <CommitHistory commits={read.recentCommits} label={`Commit history of ${repository.name}`} diffRepositoryId={capabilities.data?.repositoryDiff ? repository.id : undefined} />
                 )
-              ) : (
-                <div className="faint">{statusBadge(status).label}</div>
-              )}
+              ) : canReadGit && repository.localPath ? (
+                <div className="faint">{badge.label}</div>
+              ) : null}
             </div>
           );
         })}

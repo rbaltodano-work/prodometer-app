@@ -3,7 +3,7 @@
 // text, like the name in the Overview greeting: click and type, Enter saves, leaving the
 // field saves, Escape puts the text back. An empty name is never saved.
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { useAct } from '../../app/client';
 import type { Project } from '../../domain/types';
 import { ErrorNote } from '../../ui/components';
@@ -57,8 +57,7 @@ function InlineText({ multiline, className, label, hint, placeholder, saved, onS
   return multiline ? <textarea {...shared} rows={1} /> : <input {...shared} autoComplete="off" />;
 }
 
-/** `children` is shown under the purpose: the project's facts (key, priority, dates, counts). */
-export function ProjectAbout({ project, children }: { project: Project; children?: ReactNode }) {
+export function ProjectAbout({ project }: { project: Project }) {
   const act = useAct();
   const save = (field: Field) => (value: string) => {
     const text = value.trim();
@@ -90,7 +89,6 @@ export function ProjectAbout({ project, children }: { project: Project; children
         onSave={save('purpose')}
       />
       <ErrorNote error={act.error} />
-      {children ? <div className="project-about-facts">{children}</div> : null}
     </section>
   );
 }
