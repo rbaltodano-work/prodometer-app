@@ -5,9 +5,15 @@
 // createPipelines is async: it takes a mesh built off the main thread (mesh.ts) and
 // compiles its pipelines with createRenderPipelineAsync, so starting the garden never
 // holds up the page.
+//
+// WEB PORT: through the glass the scene is drawn twice, so the garden keeps the display's
+// frame rate at the screen's full resolution: at full resolution only the triangles that
+// can come close enough to the glass to be seen sharp (near.ts), and at half resolution
+// the whole garden, which feeds the blurred layers. Before, the whole garden was drawn
+// once at full resolution with 4× multisampling, and that pass was most of the frame.
 
 import { buildGarden, VERTEX_FLOATS, type GardenMesh, type GardenScene } from './geometry';
-import { GLASS_SHADER, LAYER_SCALES, LAYERS, SCENE_SHADER, SHADOW_SIZE } from './shader';
+import { GLASS_SHADER, LAYER_SCALES, LAYERS, NEAR_SCENE_SHADER, SCENE_SHADER, SHADOW_SIZE } from './shader';
 import { TIME_OFFSET_BYTES, UNIFORM_FLOATS, type Viewport } from './uniforms';
 
 /** Premultiplied scene colour for the glass pass, float so layers blur without banding. */
@@ -21,11 +27,19 @@ const MSAA = 4;
 
 /** The frosted-glass pipelines, built only when the garden is viewed through glass. */
 export type GlassPipelines = {
-  /** The scene drawn for the glass: linear colour plus distance behind the glass. */
+  /** The scene drawn for the glass: linear colour plus distance behind the glass. WEB PORT:
+   * at full resolution, only what is near enough to the glass to be seen sharp. */
   scene: GPURenderPipeline;
+  /** WEB PORT: the whole scene for the glass at half resolution, for the blurred layers. */
+  sceneHalf: GPURenderPipeline;
+  /** WEB PORT: the triangles near enough to the glass to be seen sharp (near.ts). */
+  nearIndexBuffer: GPUBuffer;
+  nearIndexCount: number;
   extract: GPURenderPipeline;
   blur: GPURenderPipeline;
   composite: GPURenderPipeline;
+  /** WEB PORT: draws the unchanging parts of the glass, once per size. */
+  still: GPURenderPipeline;
   sampler: GPUSampler;
   sceneBindGroup: GPUBindGroup;
 };
@@ -47,34 +61,60 @@ export type Pipelines = {
   shadowTexture: GPUTexture;
 };
 
-/** One blurred depth layer: extracted into `a`, blurred across into `b`, then down into `a`. */
-type Layer = {
-  aView: GPUTextureView;
-  bView: GPUTextureView;
-  params: GPUBuffer[];
-  extract: GPUBindGroup;
-  blurAcross: GPUBindGroup;
-  blurDown: GPUBindGroup;
-};
+/** WEB PORT: where a blurred layer sits in the layer atlas, in texels: x, y, width, height. */
+export type Region = [x: number, y: number, width: number, height: number];
 
-/** One fullscreen triangle into a fixed target. */
-type FullscreenPass = {
+/**
+ * WEB PORT: the blurred layers share one atlas, so each stage (extract, blur across, blur
+ * down) is one render pass drawing every layer into its own region, rather than a pass per
+ * layer per stage. Every pass waits for the one before, and those waits, not the drawing,
+ * were most of the layers' cost: twelve passes took about 2 ms longer than three on an M4
+ * Pro. Each layer reads only its own region, clamped to its edges, exactly as it read its
+ * own texture before, so the result is the same.
+ */
+export function layerRegions(width: number, height: number): Region[] {
+  const size = (layer: number) => [Math.ceil(width / LAYER_SCALES[layer]!), Math.ceil(height / LAYER_SCALES[layer]!)] as const;
+  const one = size(1);
+  const two = size(2);
+  const three = size(3);
+  const four = size(4);
+  // The half-size layer on the left; the quarter-size one to its right, and the sixth- and
+  // eighth-size ones side by side under that.
+  return [
+    [0, 0, one[0], one[1]],
+    [one[0], 0, two[0], two[1]],
+    [one[0], two[1], three[0], three[1]],
+    [one[0] + three[0], two[1], four[0], four[1]],
+  ];
+}
+
+/** One stage of the blurred layers: a pass into the atlas, drawing each layer into its region. */
+type LayerStage = {
   pass: GPURenderPassDescriptor;
   pipeline: GPURenderPipeline;
-  bindGroup: GPUBindGroup;
+  draws: { region: Region; bindGroup: GPUBindGroup }[];
 };
 
 /** The glass pass's render targets, built only in glass mode. */
 export type GlassTargets = {
   /** The scene pass into msaaColor and msaaDistance, the same every frame. */
   scenePass: GPURenderPassDescriptor;
-  /** Every layer's extract and two blur passes, in drawing order. */
-  layerPasses: FullscreenPass[];
+  /** WEB PORT: the half-resolution scene pass, and the viewport that maps it exactly onto the screen. */
+  halfPass: GPURenderPassDescriptor;
+  halfViewport: [number, number];
+  /** WEB PORT: the layers' three stages, in drawing order: extract, blur across, blur down. */
+  layerStages: LayerStage[];
   msaaColor: GPUTextureView;
   msaaDistance: GPUTextureView;
   color: GPUTextureView;
   distance: GPUTextureView;
-  layers: Layer[];
+  /** WEB PORT: the layers' parameters, one per layer per stage. */
+  layerParams: GPUBuffer[];
+  /** WEB PORT: draws the glass's unchanging parts (glassStatic) into their two textures. */
+  stillPass: GPURenderPassDescriptor;
+  stillBindGroup: GPUBindGroup;
+  /** Whether they still need drawing at this size: the first frame after the targets are made. */
+  stillPending: boolean;
   compositeBindGroup: GPUBindGroup;
 };
 
@@ -103,14 +143,19 @@ export type Frame = {
   time: Float32Array;
 };
 
+/** WEB PORT: what the full-resolution glass pass draws: the triangles that can come near the glass, and how near (near.ts). */
+export type NearGeometry = { indices: Uint32Array; distance: number };
+
 // WEB PORT: async, with an optional prebuilt mesh; the pipelines compile in parallel off
 // the main thread. The original built the mesh here and compiled each pipeline in turn.
+// `near` limits the full-resolution glass pass; without it that pass draws everything.
 export async function createPipelines(
   device: GPUDevice,
   format: GPUTextureFormat,
   gardenScene: GardenScene = 'garden',
   glass: boolean = false,
   prebuilt?: GardenMesh,
+  near?: NearGeometry,
 ): Promise<Pipelines> {
   const mesh = prebuilt ?? buildGarden(gardenScene, glass);
   const vertexBuffer = device.createBuffer({
@@ -202,18 +247,37 @@ export async function createPipelines(
 
   let glassPending: Promise<GlassPipelines | null> = Promise.resolve(null);
   if (glass) {
-    const glassScene = device.createRenderPipelineAsync({
-      layout: scenePipelineLayout,
-      vertex: { module, entryPoint: 'vs', buffers: [vertexLayout] },
-      fragment: {
-        module,
-        entryPoint: 'fsGlass',
-        targets: [{ format: COLOR_FORMAT }, { format: DISTANCE_FORMAT }],
-      },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'less' },
-      multisample: { count: MSAA },
+    const nearIndices = near?.indices ?? mesh.indices;
+    const nearIndexBuffer = device.createBuffer({
+      size: Math.max(nearIndices.byteLength, 4),
+      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
     });
+    if (nearIndices.byteLength > 0) device.queue.writeBuffer(nearIndexBuffer, 0, nearIndices);
+    // With clip distances the full-resolution pass cuts its triangles at the near distance
+    // (NEAR_SCENE_SHADER); the device has them only if web.ts asked for them.
+    const clips = !!near && device.features.has('clip-distances');
+    const nearModule = clips ? compile(device, NEAR_SCENE_SHADER, 'garden near') : module;
+    const glassScenePipeline = (constants: Record<string, number>, samples: number, cut = false) =>
+      device.createRenderPipelineAsync({
+        layout: scenePipelineLayout,
+        vertex: cut
+          ? { module: nearModule, entryPoint: 'vsNear', buffers: [vertexLayout], constants }
+          : { module, entryPoint: 'vs', buffers: [vertexLayout] },
+        fragment: {
+          module: cut ? nearModule : module,
+          entryPoint: 'fsGlass',
+          targets: [{ format: COLOR_FORMAT }, { format: DISTANCE_FORMAT }],
+          constants,
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'less' },
+        multisample: { count: samples },
+      });
+    const glassScene = glassScenePipeline(near ? { NEAR_DISTANCE: near.distance } : {}, MSAA, clips);
+    // Not multisampled: it only feeds the blurred layers, which average 1 to 16 of its
+    // texels each and then blur them by several more, so edges come out just as smooth.
+    // Multisampling the garden's many small triangles was most of this pass's cost.
+    const glassSceneHalf = glassScenePipeline({ PIXEL_SCALE: 2 }, 1);
     const glassModule = compile(device, GLASS_SHADER, 'garden glass');
     const fullscreen = (entryPoint: string, target: GPUTextureFormat) =>
       device.createRenderPipelineAsync({
@@ -225,10 +289,28 @@ export async function createPipelines(
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     glassPending = Promise.all([
       glassScene,
+      glassSceneHalf,
       fullscreen('extract', COLOR_FORMAT),
       fullscreen('blur', COLOR_FORMAT),
       fullscreen('composite', format),
-    ]).then(([scene, extract, blur, composite]) => ({ scene, extract, blur, composite, sampler, sceneBindGroup: bindGroup }));
+      device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module: glassModule, entryPoint: 'vs' },
+        fragment: { module: glassModule, entryPoint: 'glassStatic', targets: [{ format: COLOR_FORMAT }, { format: COLOR_FORMAT }] },
+        primitive: { topology: 'triangle-list' },
+      }),
+    ]).then(([scene, sceneHalf, extract, blur, composite, still]) => ({
+      scene,
+      sceneHalf,
+      nearIndexBuffer,
+      nearIndexCount: nearIndices.length,
+      extract,
+      blur,
+      composite,
+      still,
+      sampler,
+      sceneBindGroup: bindGroup,
+    }));
   }
   const [shadow, scene, glassPipelines] = await Promise.all([shadowPending, scenePending, glassPending]);
 
@@ -287,6 +369,7 @@ export function createTargets(
   if (!glassPipelines) return targets;
 
   const texture = (format: GPUTextureFormat, scale = 1, sampleCount = 1) => {
+    // (scale 2 is the half-resolution scene, rounded up like the layers.)
     const t = device.createTexture({
       size: { width: Math.ceil(width / scale), height: Math.ceil(height / scale) },
       format,
@@ -302,65 +385,74 @@ export function createTargets(
   const uniforms = { binding: 0, resource: { buffer: pipelines.uniformBuffer } };
   const color = texture(COLOR_FORMAT);
   const distance = texture(DISTANCE_FORMAT);
+  // WEB PORT: the half-resolution scene, which the blurred layers are drawn from.
+  const halfColor = texture(COLOR_FORMAT, 2);
+  const halfDistance = texture(DISTANCE_FORMAT, 2);
 
-  // Layer 0 sits at the glass and stays sharp; it is read straight from the scene.
-  const layers = LAYER_SCALES.slice(1).map((scale, i) => {
-    const index = i + 1;
-    const params = [
-      [0, 0],
-      [1, 0],
-      [0, 1],
-    ].map((direction) => {
-      const buffer = device.createBuffer({
-        size: 16,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      device.queue.writeBuffer(buffer, 0, new Float32Array([index, scale, ...direction]));
-      return buffer;
+  // Layer 0 sits at the glass and stays sharp; it is read straight from the scene. The
+  // others are extracted into atlas A, blurred across into B, then down into A.
+  if (LAYER_SCALES.length !== LAYERS) throw new Error('[WindowBloom] LAYER_SCALES must list every layer');
+  const regions = layerRegions(width, height);
+  const atlasWidth = Math.max(...regions.map(([x, , w]) => x + w));
+  const atlasHeight = Math.max(...regions.map(([, y, , h]) => y + h));
+  const atlas = () => {
+    const t = device.createTexture({
+      size: { width: atlasWidth, height: atlasHeight },
+      format: COLOR_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
-    const aView = texture(COLOR_FORMAT, scale);
-    const bView = texture(COLOR_FORMAT, scale);
-    const blurFrom = (view: GPUTextureView, buffer: GPUBuffer) =>
-      device.createBindGroup({
-        layout: glassPipelines.blur.getBindGroupLayout(0),
-        entries: [
-          uniforms,
-          { binding: 3, resource: { buffer } },
-          { binding: 4, resource: view },
-          { binding: 5, resource: glassPipelines.sampler },
-        ],
-      });
-    return {
-      aView,
-      bView,
-      params,
-      extract: device.createBindGroup({
-        layout: glassPipelines.extract.getBindGroupLayout(0),
-        entries: [
-          uniforms,
-          { binding: 1, resource: color },
-          { binding: 2, resource: distance },
-          { binding: 3, resource: { buffer: params[0]! } },
-        ],
-      }),
-      blurAcross: blurFrom(aView, params[1]!),
-      blurDown: blurFrom(bView, params[2]!),
-    };
+    textures.push(t);
+    return t.createView();
+  };
+  const atlasA = atlas();
+  const atlasB = atlas();
+  const layerParams: GPUBuffer[] = [];
+  /** A layer's parameters for one stage: which layer, its scale, the blur direction, its region. */
+  const params = (index: number, direction: [number, number]) => {
+    const buffer = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(buffer, 0, new Float32Array([index, LAYER_SCALES[index]!, ...direction, ...regions[index - 1]!]));
+    layerParams.push(buffer);
+    return { binding: 3, resource: { buffer } };
+  };
+  const stage = (
+    target: GPUTextureView,
+    pipeline: GPURenderPipeline,
+    entries: (index: number) => GPUBindGroupEntry[],
+  ): LayerStage => ({
+    pass: { colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }] },
+    pipeline,
+    draws: regions.map((region, i) => ({
+      region,
+      bindGroup: device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: entries(i + 1) }),
+    })),
   });
-  if (layers.length !== LAYERS - 1)
-    throw new Error('[WindowBloom] LAYER_SCALES must list every layer');
+  const blurFrom = (source: GPUTextureView, direction: [number, number]) => (index: number) => [
+    uniforms,
+    params(index, direction),
+    { binding: 4, resource: source },
+    { binding: 5, resource: glassPipelines.sampler },
+  ];
+  const layerStages = [
+    stage(atlasA, glassPipelines.extract, (index) => [
+      uniforms,
+      { binding: 1, resource: halfColor },
+      { binding: 2, resource: halfDistance },
+      params(index, [0, 0]),
+    ]),
+    stage(atlasB, glassPipelines.blur, blurFrom(atlasA, [1, 0])),
+    stage(atlasA, glassPipelines.blur, blurFrom(atlasB, [0, 1])),
+  ];
+  // Where the composite finds each layer: its region, then the atlas's size.
+  const atlasMap = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(atlasMap, 0, new Float32Array([...regions.flat(), atlasWidth, atlasHeight, 0, 0]));
+  layerParams.push(atlasMap);
 
+  // WEB PORT: the glass's unchanging parts, drawn on the first frame at this size.
+  const glassA = texture(COLOR_FORMAT);
+  const glassB = texture(COLOR_FORMAT);
   const msaaColor = texture(COLOR_FORMAT, 1, MSAA);
   const msaaDistance = texture(DISTANCE_FORMAT, 1, MSAA);
-  const fullscreen = (
-    view: GPUTextureView,
-    pipeline: GPURenderPipeline,
-    bindGroup: GPUBindGroup,
-  ): FullscreenPass => ({
-    pass: { colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }] },
-    pipeline,
-    bindGroup,
-  });
+  const halfDepth = texture(DEPTH_FORMAT, 2);
   targets.glass = {
     scenePass: {
       colorAttachments: [
@@ -374,16 +466,35 @@ export function createTargets(
         depthStoreOp: 'discard',
       },
     },
-    layerPasses: layers.flatMap((layer) => [
-      fullscreen(layer.aView, glassPipelines.extract, layer.extract),
-      fullscreen(layer.bView, glassPipelines.blur, layer.blurAcross),
-      fullscreen(layer.aView, glassPipelines.blur, layer.blurDown),
-    ]),
+    halfPass: {
+      colorAttachments: [
+        { view: halfColor, loadOp: 'clear', storeOp: 'store' },
+        { view: halfDistance, loadOp: 'clear', storeOp: 'store' },
+      ],
+      depthStencilAttachment: {
+        view: halfDepth,
+        depthClearValue: 1,
+        depthLoadOp: 'clear',
+        depthStoreOp: 'discard',
+      },
+    },
+    // Half the screen exactly, so the garden lines up with the full-resolution pass even
+    // when the screen's size is odd and the target is rounded up.
+    halfViewport: [width / 2, height / 2],
+    layerStages,
     msaaColor,
     msaaDistance,
     color,
     distance,
-    layers,
+    layerParams,
+    stillPass: {
+      colorAttachments: [
+        { view: glassA, loadOp: 'clear', storeOp: 'store' },
+        { view: glassB, loadOp: 'clear', storeOp: 'store' },
+      ],
+    },
+    stillBindGroup: device.createBindGroup({ layout: glassPipelines.still.getBindGroupLayout(0), entries: [uniforms] }),
+    stillPending: true,
     compositeBindGroup: device.createBindGroup({
       layout: glassPipelines.composite.getBindGroupLayout(0),
       entries: [
@@ -391,7 +502,10 @@ export function createTargets(
         { binding: 1, resource: color },
         { binding: 2, resource: distance },
         { binding: 5, resource: glassPipelines.sampler },
-        ...layers.map((layer, i) => ({ binding: 6 + i, resource: layer.aView })),
+        { binding: 6, resource: atlasA },
+        { binding: 7, resource: { buffer: atlasMap } },
+        { binding: 8, resource: glassA },
+        { binding: 9, resource: glassB },
       ],
     }),
   };
@@ -401,11 +515,12 @@ export function createTargets(
 export function destroyTargets(targets: Targets) {
   for (const texture of targets.textures) texture.destroy();
   if (targets.glass) {
-    for (const layer of targets.glass.layers) for (const buffer of layer.params) buffer.destroy();
+    for (const buffer of targets.glass.layerParams) buffer.destroy();
   }
 }
 
 export function destroyPipelines(pipelines: Pipelines) {
+  pipelines.glass?.nearIndexBuffer.destroy();
   pipelines.vertexBuffer.destroy();
   pipelines.indexBuffer.destroy();
   pipelines.uniformBuffer.destroy();
@@ -429,41 +544,88 @@ export function writeUniforms(frame: Frame, values: readonly number[]) {
   );
 }
 
+/**
+ * WEB PORT: which of the glass's work a frame does. 'all' is everything. On a GPU too slow
+ * for that at the display's rate, web.ts alternates 'scene' (the shadow map and the
+ * half-resolution scene) and 'layers' (blurring that scene into the layers); both still
+ * draw the sharp layer at the glass and the glass itself, so what is sharp moves every
+ * frame and only the soft background behind the frost updates every other frame.
+ */
+export type FramePart = 'all' | 'scene' | 'layers';
+
 /** Renders one frame at `seconds` into the canvas. Runs on the UI thread. */
-export function drawFrame(frame: Frame, seconds: number) {
+export function drawFrame(frame: Frame, seconds: number, part: FramePart = 'all') {
   'worklet';
   const { device, context, pipelines, targets } = frame;
   frame.time[0] = seconds;
   device.queue.writeBuffer(pipelines.uniformBuffer, TIME_OFFSET_BYTES, frame.time);
 
-  // Pass descriptors are built once with their targets; only the canvas view is per frame.
-  const encoder = device.createCommandEncoder();
-  const shadowPass = encoder.beginRenderPass(pipelines.shadowPass);
-  shadowPass.setPipeline(pipelines.shadow);
-  shadowPass.setBindGroup(0, pipelines.shadowBindGroup);
-  shadowPass.setVertexBuffer(0, pipelines.vertexBuffer);
-  shadowPass.setIndexBuffer(pipelines.indexBuffer, 'uint32');
-  shadowPass.drawIndexed(pipelines.indexCount);
-  shadowPass.end();
-
   const glassPipelines = pipelines.glass;
   const glassTargets = targets.glass;
-  if (frame.glass && glassPipelines && glassTargets) {
+  const glass = frame.glass && glassPipelines && glassTargets;
+  // New targets hold nothing yet, so their first frame does everything.
+  const all = !glass || part === 'all' || glassTargets.stillPending;
+  const scene = all || part === 'scene';
+  const layers = all || part === 'layers';
+
+  // Pass descriptors are built once with their targets; only the canvas view is per frame.
+  const encoder = device.createCommandEncoder();
+  if (scene) {
+    const shadowPass = encoder.beginRenderPass(pipelines.shadowPass);
+    shadowPass.setPipeline(pipelines.shadow);
+    shadowPass.setBindGroup(0, pipelines.shadowBindGroup);
+    shadowPass.setVertexBuffer(0, pipelines.vertexBuffer);
+    shadowPass.setIndexBuffer(pipelines.indexBuffer, 'uint32');
+    shadowPass.drawIndexed(pipelines.indexCount);
+    shadowPass.end();
+  }
+
+  if (glass) {
+    // WEB PORT: the glass's unchanging parts, once per size. The uniforms they read are
+    // written with the targets (web.ts), before this frame is submitted.
+    if (glassTargets.stillPending) {
+      glassTargets.stillPending = false;
+      const still = encoder.beginRenderPass(glassTargets.stillPass);
+      still.setPipeline(glassPipelines.still);
+      still.setBindGroup(0, glassTargets.stillBindGroup);
+      still.draw(3);
+      still.end();
+    }
+  }
+  if (glass && scene) {
+    // WEB PORT: half resolution, everything, for the blurred layers.
+    const halfPass = encoder.beginRenderPass(glassTargets.halfPass);
+    halfPass.setViewport(0, 0, glassTargets.halfViewport[0], glassTargets.halfViewport[1], 0, 1);
+    halfPass.setPipeline(glassPipelines.sceneHalf);
+    halfPass.setBindGroup(0, glassPipelines.sceneBindGroup);
+    halfPass.setVertexBuffer(0, pipelines.vertexBuffer);
+    halfPass.setIndexBuffer(pipelines.indexBuffer, 'uint32');
+    halfPass.drawIndexed(pipelines.indexCount);
+    halfPass.end();
+  }
+  if (glass && layers) {
+    for (const stage of glassTargets.layerStages) {
+      const pass = encoder.beginRenderPass(stage.pass);
+      pass.setPipeline(stage.pipeline);
+      for (const { region, bindGroup } of stage.draws) {
+        pass.setViewport(region[0], region[1], region[2], region[3], 0, 1);
+        pass.setBindGroup(0, bindGroup);
+        pass.draw(3);
+      }
+      pass.end();
+    }
+  }
+  if (glass) {
+    // WEB PORT: full resolution, only what can be near the glass. It needs nothing the
+    // layers make, so it comes after them and the GPU can run it alongside their work.
     const scenePass = encoder.beginRenderPass(glassTargets.scenePass);
     scenePass.setPipeline(glassPipelines.scene);
     scenePass.setBindGroup(0, glassPipelines.sceneBindGroup);
     scenePass.setVertexBuffer(0, pipelines.vertexBuffer);
-    scenePass.setIndexBuffer(pipelines.indexBuffer, 'uint32');
-    scenePass.drawIndexed(pipelines.indexCount);
+    scenePass.setIndexBuffer(glassPipelines.nearIndexBuffer, 'uint32');
+    if (glassPipelines.nearIndexCount > 0) scenePass.drawIndexed(glassPipelines.nearIndexCount);
     scenePass.end();
 
-    for (const layer of glassTargets.layerPasses) {
-      const pass = encoder.beginRenderPass(layer.pass);
-      pass.setPipeline(layer.pipeline);
-      pass.setBindGroup(0, layer.bindGroup);
-      pass.draw(3);
-      pass.end();
-    }
     const composite = encoder.beginRenderPass({
       colorAttachments: [
         { view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' },

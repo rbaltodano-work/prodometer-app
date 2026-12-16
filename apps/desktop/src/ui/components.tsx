@@ -8,7 +8,7 @@ import { Ticker } from './Ticker';
 import { playDialogExit } from './dialogExit';
 import { PRIORITY_LABEL, PROJECT_STATUS_LABEL, SESSION_STATE_LABEL, dueLabel, reasonLabel, reasonTone } from './format';
 
-export function Dialog({ title, onClose, wide, className, children }: { title: ReactNode; onClose: () => void; wide?: boolean; className?: string; children: ReactNode }) {
+export function Dialog({ title, onClose, wide, className, footer, children }: { title: ReactNode; onClose: () => void; wide?: boolean; className?: string; footer?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -51,6 +51,7 @@ export function Dialog({ title, onClose, wide, className, children }: { title: R
         </button>
       </div>
       <div className="dialog-body">{children}</div>
+      {footer ? <div className="dialog-footer form-actions">{footer}</div> : null}
     </dialog>
   );
 }

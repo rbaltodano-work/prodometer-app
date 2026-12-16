@@ -296,35 +296,42 @@ describe('overview', () => {
 });
 
 describe('project overview', () => {
-  it("sets the project's cost beside its alternative and shows the projected difference", async () => {
+  it('shows only this project’s actionable review items and opens the submitted task', async () => {
     const user = userEvent.setup();
     const { client, project } = await withProject();
-    const other = (await client.createProject({ name: 'Outage Desk', key: 'DESK' })).project;
-    const year = new Date().getFullYear();
-    await client.createValueEntry({ projectId: project.id, category: 'implementation_cost', certainty: 'verified', label: 'Build', amountMinor: 2_000_000, periodStart: `${year}-01-01`, evidence: 'Timesheets.' });
-    await client.createValueEntry({ projectId: project.id, category: 'implementation_cost', certainty: 'projected', label: 'Finish', amountMinor: 1_000_000, periodStart: `${year}-01-01` });
-    await client.createValueEntry({ projectId: project.id, category: 'recurring_vendor_cost', certainty: 'projected', label: 'Licence', amountMinor: 5_000_000, cadence: 'annual', periodStart: `${year}-01-01` });
-    await client.createValueEntry({ projectId: other.id, category: 'implementation_cost', certainty: 'projected', label: 'Build', amountMinor: 700_000, periodStart: `${year}-01-01` });
+    const another = (await client.createProject({ name: 'Route Planner', key: 'ROUTE' })).project;
+    const task = await client.createTask({ projectId: project.id, title: 'Check parcel boundaries', status: 'todo' });
+    const session = client.dev.registerSession({ projectId: project.id, agentName: 'Map agent' });
+    client.dev.claimTask(task.id, session);
+    client.dev.submitForReview(task.id, session, 'Ready for review.');
+    await client.createTask({ projectId: project.id, title: 'Overdue mapping check', dueDate: '2000-01-01' });
+    const otherTask = await client.createTask({ projectId: another.id, title: 'Review the route', status: 'todo' });
+    const otherSession = client.dev.registerSession({ projectId: another.id, agentName: 'Route agent' });
+    client.dev.claimTask(otherTask.id, otherSession);
+    client.dev.submitForReview(otherTask.id, otherSession, 'Ready for review.');
     renderApp(client, `#/projects/${project.id}`);
 
-    const section = (await screen.findByRole('heading', { name: 'Cost against alternative' })).closest('section') as HTMLElement;
-    await within(section).findByText('Projected saving against the alternative');
-    expect(within(section).getByText('$20,000 verified, $10,000 projected')).toBeTruthy();
-    expect(within(section).getByText('Building costs less than buying')).toBeTruthy();
-    // Cost $30,000 against a $50,000 alternative.
-    expect(within(section).getAllByText('$30,000')).toHaveLength(2);
-    expect(within(section).getAllByText('$50,000')).toHaveLength(2);
+    const queue = (await screen.findByRole('heading', { name: 'Needs your review' })).closest('section')!;
+    expect(within(queue).getByText('Ready for review.', { exact: false })).toBeTruthy();
+    expect(within(queue).getAllByRole('listitem')).toHaveLength(1);
+    await user.click(within(queue).getByRole('link', { name: /Review .*Check parcel boundaries/ }));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Check parcel boundaries');
+  });
 
-    // Over three years the yearly licence counts three times; the one-time build once.
-    await user.click(within(section).getByRole('combobox', { name: 'Period compared' }));
-    await user.click(screen.getByRole('option', { name: 'Over 3 years' }));
-    await waitFor(() => expect(within(section).getAllByText('$150,000')).toHaveLength(2));
-    expect(within(section).getByText('$120,000')).toBeTruthy();
-    cleanup();
+  it('keeps cost figures on Metrics when the comparison is absent from Overview', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    const year = new Date().getFullYear();
+    await client.createValueEntry({ projectId: project.id, category: 'implementation_cost', certainty: 'verified', label: 'Build', amountMinor: 2_000_000, periodStart: `${year}-01-01`, evidence: 'Timesheets.' });
+    renderApp(client, `#/projects/${project.id}`);
 
-    // A project with a cost and no alternative says there is nothing to compare against.
-    renderApp(client, `#/projects/${other.id}`);
-    await screen.findByText(/^No alternative entered yet/);
+    await screen.findByRole('heading', { name: 'Progress' });
+    expect(screen.queryByRole('heading', { name: 'Needs your review' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Cost against alternative' })).toBeNull();
+    await user.click(within(screen.getByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Metrics' }));
+    const totals = (await screen.findByRole('heading', { name: 'Totals for the period' })).closest('section')!;
+    expect(await within(totals).findByText('$20,000')).toBeTruthy();
+
   });
 });
 
@@ -508,13 +515,37 @@ describe('project page', () => {
     const { client, project } = await withProject();
     renderApp(client, `#/projects/${project.id}/tasks`);
 
-    await screen.findByRole('heading', { level: 1, name: 'Parcel Atlas' });
+    await screen.findByRole('navigation', { name: 'Project sections' });
     const back = screen.getAllByRole('link', { name: 'Projects' }).find((link) => link.classList.contains('back-link'));
     expect(back?.textContent).toBe('Projects');
     await user.click(back!);
 
     await screen.findByRole('heading', { level: 1, name: 'Projects' });
     expect(window.location.hash).toBe('#/projects');
+  });
+
+  it('shows the name and purpose below the tabs on Overview only', async () => {
+    const user = userEvent.setup();
+    const { client, project } = await withProject();
+    renderApp(client, `#/projects/${project.id}`);
+
+    const name = await screen.findByRole('textbox', { name: 'Project name' });
+    const main = within(screen.getByRole('main'));
+    const tabs = main.getByRole('navigation', { name: 'Project sections' });
+    const purpose = main.getByRole('textbox', { name: 'Purpose' });
+    for (const field of [name, purpose]) {
+      expect(tabs.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    const newTask = main.getByRole('link', { name: 'New task' });
+    expect(tabs.compareDocumentPosition(newTask) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+
+    await user.click(within(tabs).getByRole('link', { name: 'Tasks' }));
+    await waitFor(() => expect(main.queryByRole('textbox', { name: 'Project name' })).toBeNull());
+    expect(main.queryByRole('textbox', { name: 'Purpose' })).toBeNull();
+    expect(main.queryByText(project.name)).toBeNull();
+
+    await user.click(within(tabs).getByRole('link', { name: 'Overview' }));
+    expect(await main.findByRole('textbox', { name: 'Project name' })).toBeTruthy();
   });
 
   it('edits the name and purpose in place on the Overview', async () => {

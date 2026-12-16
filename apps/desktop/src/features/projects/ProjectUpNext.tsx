@@ -1,45 +1,29 @@
-// Three tasks from this project's board, beside the About block. Overdue tasks come first
-// (the most overdue at the top), then blocked ones, then the rest of the to-do list by due
-// date, with undated tasks last. Done tasks and the backlog are not shown, unless a backlog
-// task is overdue.
-
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useLoad } from '../../app/client';
-import { setQuery, useRoute } from '../../app/router';
+import { href, setQuery, useRoute } from '../../app/router';
 import type { Id, Task } from '../../domain/types';
-import { ErrorNote, Loading } from '../../ui/components';
-import { dueLabel } from '../../ui/format';
+import { plural, todayIso } from '../../ui/format';
 import { Ticker } from '../../ui/Ticker';
 import { TaskCardFace } from '../tasks/TaskCard';
 
-export const UP_NEXT_COUNT = 3;
+const UP_NEXT_COUNT = 3;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 
-/** Lower sorts first. */
-function urgency(task: Task, now: number): number {
-  if (task.dueDate !== null && dueLabel(task.dueDate, now).overdue) return 0;
-  if (task.isBlocked) return 1;
-  return 2;
-}
-
-/** The tasks to show, in order. Pure, so the order can be tested without a screen. */
+/** Dates have no time. Include today and any local date that begins within the next 24 hours. */
 export function upNext(tasks: Task[], now: number = Date.now()): Task[] {
+  const today = todayIso(now);
+  const cutoff = todayIso(now + DAY);
   return tasks
-    .filter((task) => {
-      if (task.status === 'done') return false;
-      const overdue = task.dueDate !== null && dueLabel(task.dueDate, now).overdue;
-      return overdue || task.status !== 'backlog';
+    .flatMap((task) => {
+      if (task.status === 'done') return [];
+      const due = task.dueDate;
+      if (due !== null && due < today) return [{ task, rank: 0 }];
+      if (task.isBlocked) return [{ task, rank: 1 }];
+      if (due !== null && due <= cutoff) return [{ task, rank: 2 }];
+      return [];
     })
-    .map((task, index) => ({ task, index, rank: urgency(task, now) }))
-    .sort((a, b) => {
-      if (a.rank !== b.rank) return a.rank - b.rank;
-      const x = a.task.dueDate;
-      const y = b.task.dueDate;
-      if (x !== null && y !== null && x !== y) return x.localeCompare(y);
-      if (x === null && y !== null) return 1;
-      if (x !== null && y === null) return -1;
-      // A stable order: tasks tied on everything keep their board order.
-      return a.index - b.index;
-    })
+    .sort((a, b) => a.rank - b.rank || (a.task.dueDate ?? '9999-12-31').localeCompare(b.task.dueDate ?? '9999-12-31'))
     .slice(0, UP_NEXT_COUNT)
     .map(({ task }) => task);
 }
@@ -47,24 +31,29 @@ export function upNext(tasks: Task[], now: number = Date.now()): Task[] {
 export function ProjectUpNext({ projectId }: { projectId: Id }) {
   const route = useRoute();
   const tasks = useLoad(['tasks', 'project', projectId], (c) => c.listTasks({ projectId }));
-  const shown = useMemo(() => upNext(tasks.data ?? []), [tasks.data]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), MINUTE);
+    return () => window.clearInterval(timer);
+  }, []);
+  const shown = upNext(tasks.data ?? [], now);
+
+  if (shown.length === 0) return null;
 
   return (
-    // The same column as on the Tasks tab, so it reads as one of the board's columns.
-    <section className="column" aria-label="Up next" title="Overdue tasks first, then blocked ones, then your to-do list by due date.">
+    <section className="column" aria-label={`My Tasks, ${plural(shown.length, 'task')}`}>
       <div className="column-header">
-        Up next
+        <h2 className="widget-title">
+          <a className="overview-module-link" href={href(`/projects/${projectId}/tasks`)}>My Tasks</a>
+        </h2>
         <span className="count"><Ticker value={shown.length} /></span>
       </div>
-      {tasks.isPending ? <Loading what="tasks" /> : null}
-      <ErrorNote error={tasks.error} />
       <ul className="column-cards">
         {shown.map((task) => (
           <li key={task.id} className="card card-still">
             <TaskCardFace task={task} projectName={null} onOpen={() => setQuery(route, { task: task.id })} />
           </li>
         ))}
-        {tasks.data && shown.length === 0 ? <li className="column-empty">Nothing here.</li> : null}
       </ul>
     </section>
   );

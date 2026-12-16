@@ -301,6 +301,16 @@ button {
   margin-left: auto;
 }
 
+:is(.sidebar, .nav-overlay) .status-dot-attention {
+  background: var(--sidebar-attention-fill);
+  color: var(--sidebar-attention-text);
+}
+
+:is(.sidebar, .nav-overlay) .status-dot-blocked {
+  background: var(--sidebar-blocked-fill);
+  color: var(--sidebar-blocked-text);
+}
+
 .nav-item:hover .status-dots {
   --dot-ring: var(--surface-hover);
 }
@@ -724,6 +734,11 @@ button {
   flex-direction: column;
   min-width: 0;
   overflow-y: auto;
+}
+
+/* A page with a task board never scrolls sideways; the board itself fits the width (app.css). */
+.main:has(.board) {
+  overflow-x: hidden;
 }
 
 .page-header {

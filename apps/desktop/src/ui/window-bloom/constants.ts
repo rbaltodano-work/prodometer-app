@@ -110,7 +110,7 @@ export const DEFAULTS = {
 } as const satisfies WindowBloomConfig;
 
 /** Weather / season moods for the world behind the glass, set with the `preset` prop. */
-export type WindowBloomPreset = 'clear' | 'golden' | 'sunny' | 'autumn' | 'rainy';
+export type WindowBloomPreset = 'clear' | 'golden' | 'sunny' | 'autumn' | 'rainy' | 'midnight';
 
 /**
  * Each preset is only the sky and the light that comes through it: the top and bottom
@@ -173,6 +173,26 @@ export const PRESETS = {
     castShadow: 0.15,
     scatter: 0.6,
     flowerBrightness: 0.9,
+  },
+  /** Midnight: a deep navy sky over dark greenery, a cool moon glowing through the frost from the upper left with faint leaf shadows in its light, the flowers dimmed to moonlit silhouettes, and a calm breeze. No warm glows. */
+  midnight: {
+    skyTopColor: '#0a1328',
+    glassColor: '#1c2840',
+    backgroundColor: '#18223a',
+    foliageColor: '#0c1714',
+    foliage: 0.7,
+    sunColor: '#9fb8e8',
+    sun: 0.45,
+    leafShadow: 0.35,
+    sway: 0.25,
+    windSpeed: 0.7,
+    haze: 0.3,
+    backlight: 0,
+    shine: 0.04,
+    sparkle: 0.5,
+    castShadow: 0.3,
+    scatter: 0.3,
+    flowerBrightness: 0.45,
   },
 } as const satisfies Record<WindowBloomPreset, Partial<WindowBloomConfig>>;
 

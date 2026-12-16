@@ -9,18 +9,12 @@ import { useState } from 'react';
 import { useAct, useLoad } from '../../app/client';
 import type { ContextDocument, Id } from '../../domain/types';
 import { Dialog, ErrorNote, Loading, Section } from '../../ui/components';
-import { plural, timeAgo } from '../../ui/format';
+import { plural } from '../../ui/format';
 import { REPOSITORY_ICON } from '../../ui/icons';
 import { Segmented } from '../../ui/Segmented';
 import { DiffView } from './ContextPanel';
 import { DocumentWeb } from './DocumentWeb';
 import { fileName, folderOf, foldersOf, linkSummary, rank, relationsOf, tieLabel, tieTo, type Relations, type Tie } from './documentRelations';
-
-/** Lines as an editor counts them: a final line break does not start another line. */
-export function lineCount(text: string): number {
-  if (text === '') return 0;
-  return text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-}
 
 function DocumentDialog({ document, relations, onOpen, onClose }: { document: ContextDocument; relations: Relations; onOpen: (document: ContextDocument) => void; onClose: () => void }) {
   const loaded = useLoad(['context-document', document.id], (c) => c.readContextDocument(document.id));
@@ -57,13 +51,27 @@ function DocumentDialog({ document, relations, onOpen, onClose }: { document: Co
   const isConflict = act.error?.code === 'conflict';
 
   return (
-    <Dialog title={<span className="mono">{document.path}</span>} onClose={close} wide>
-      <div className="dialog-body stack">
-        {document.outline?.title ? <div className="doc-dialog-title">{document.outline.title}</div> : null}
-        <div className="row-sub wrap">
-          {document.repositoryName} · {data ? `${plural(lineCount(data.content), 'line')} · ${data.lineEndings === 'crlf' ? 'Windows (CRLF)' : 'LF'} line endings` : 'reading…'}
-          {data?.document.modifiedAt ? ` · changed on disk ${timeAgo(data.document.modifiedAt)}` : ''}
-        </div>
+    <Dialog
+      title={document.path}
+      onClose={close}
+      wide
+      className="document-dialog"
+      footer={editing ? (
+        <>
+          <button className="button" type="button" onClick={() => (dirty ? setConfirmDiscard(true) : setEditing(null))}>
+            Cancel
+          </button>
+          <button className="button button-primary" type="button" disabled={act.busy || !dirty || isConflict} onClick={() => void save()}>
+            {conflict ? 'Save my version to disk' : 'Save to disk'}
+          </button>
+        </>
+      ) : (
+        <button className="button button-primary" type="button" disabled={!data} onClick={() => data && setEditing({ base: data.content, hash: data.hash, text: data.content })}>
+          Edit
+        </button>
+      )}
+    >
+      <div className="stack">
         {loaded.isPending ? <Loading what="the file" /> : null}
         <ErrorNote error={loaded.error} />
 
@@ -98,14 +106,18 @@ function DocumentDialog({ document, relations, onOpen, onClose }: { document: Co
           </>
         ) : null}
 
-        <RelatedFiles
-          relations={relations}
-          locked={editing !== null}
-          busy={showing.busy}
-          onOpen={onOpen}
-          onShow={(path) => void showing.run((c) => c.addContextDocument(document.repositoryId, path))}
-        />
-        <ErrorNote error={showing.error} />
+        {!editing && (relations.to.length > 0 || relations.notShown.length > 0 || relations.from.length > 0) ? (
+          <details className="document-links">
+            <summary className="link">Related files</summary>
+            <RelatedFiles
+              relations={relations}
+              busy={showing.busy}
+              onOpen={onOpen}
+              onShow={(path) => void showing.run((c) => c.addContextDocument(document.repositoryId, path))}
+            />
+            <ErrorNote error={showing.error} />
+          </details>
+        ) : null}
 
         {isConflict ? (
           <div className="note note-attention" role="alert">
@@ -134,27 +146,6 @@ function DocumentDialog({ document, relations, onOpen, onClose }: { document: Co
           </div>
         ) : null}
 
-        <div className="form-actions">
-          {editing ? (
-            <>
-              <button className="button" type="button" onClick={() => (dirty ? setConfirmDiscard(true) : setEditing(null))}>
-                Cancel
-              </button>
-              <button className="button button-primary" type="button" disabled={act.busy || !dirty || isConflict} onClick={() => void save()}>
-                {conflict ? 'Save my version to disk' : 'Save to disk'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="button" type="button" onClick={onClose}>
-                Close
-              </button>
-              <button className="button button-primary" type="button" disabled={!data} onClick={() => data && setEditing({ base: data.content, hash: data.hash, text: data.content })}>
-                Edit
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </Dialog>
   );
@@ -269,35 +260,37 @@ function DocumentPage({
   );
 }
 
-function RelatedFiles({ relations, locked, busy, onOpen, onShow }: { relations: Relations; locked: boolean; busy: boolean; onOpen: (document: ContextDocument) => void; onShow: (path: string) => void }) {
+function RelatedFiles({ relations, busy, onOpen, onShow }: { relations: Relations; busy: boolean; onOpen: (document: ContextDocument) => void; onShow: (path: string) => void }) {
   const chip = (document: ContextDocument) => (
-    <button className="doc-chip" type="button" key={document.id} disabled={locked} onClick={() => onOpen(document)} title={locked ? 'Save or cancel your edit first' : `Open ${document.path}`}>
+    <button className="doc-chip" type="button" key={document.id} onClick={() => onOpen(document)} title={`Open ${document.path}`}>
       <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
       <span className="mono">{document.path}</span>
     </button>
   );
-  if (relations.to.length + relations.notShown.length + relations.from.length === 0) return <p className="faint">It does not link to the other files here, and none of them links to it.</p>;
   return (
     <div className="doc-related">
-      <div>
-        <div className="subhead">Links to</div>
-        <div className="doc-chips">
-          {relations.to.map(chip)}
-          {relations.notShown.map((path) => (
-            <span className="doc-chip doc-chip-quiet" key={path}>
-              <span className="mono">{path}</span>
-              <button className="doc-chip-show" type="button" disabled={busy} onClick={() => onShow(path)}>
-                Show here
-              </button>
-            </span>
-          ))}
-          {relations.to.length + relations.notShown.length === 0 ? <span className="faint">No other file</span> : null}
+      {relations.to.length + relations.notShown.length > 0 ? (
+        <div>
+          <div className="subhead">Links to</div>
+          <div className="doc-chips">
+            {relations.to.map(chip)}
+            {relations.notShown.map((path) => (
+              <span className="doc-chip doc-chip-quiet" key={path}>
+                <span className="mono">{path}</span>
+                <button className="doc-chip-show" type="button" disabled={busy} onClick={() => onShow(path)}>
+                  Show here
+                </button>
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
-      <div>
-        <div className="subhead">Linked from</div>
-        <div className="doc-chips">{relations.from.length ? relations.from.map(chip) : <span className="faint">No other file here</span>}</div>
-      </div>
+      ) : null}
+      {relations.from.length > 0 ? (
+        <div>
+          <div className="subhead">Linked from</div>
+          <div className="doc-chips">{relations.from.map(chip)}</div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,28 +1,28 @@
 // One project and its eight tabs. The tab is part of the address, so a link can point
 // straight at, say, a project's context approvals.
 
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useBoardBackground, useCustomColors } from '../../app/boardBackground';
+import { resetCanvas, useCanvas } from '../../app/projectCanvas';
 import { useAct, useLoad } from '../../app/client';
 import { href, navigate } from '../../app/router';
 import type { Id, ProjectDetail } from '../../domain/types';
 import { EmptyPage, ErrorNote, Field, Loading, ProjectStatusBadge, Section, fieldError } from '../../ui/components';
-import { formatDate } from '../../ui/format';
 import { ActivityList } from '../activity/ActivityPage';
 import { AgentsPanel } from '../agents/AgentsPanel';
 import { CommunicationList } from '../communications/Communications';
 import { ContextPanel } from '../context/ContextPanel';
 import { Board } from '../tasks/Board';
 import { ValuePanel } from '../value/ValuePanel';
-import { CostComparisonSection } from '../value/CostComparison';
+import { OverviewCanvas, type CanvasBlock } from './OverviewCanvas';
 import { ProjectAbout } from './ProjectAbout';
 import { ProjectDialog } from './ProjectForm';
 import { ProjectReport } from './ProjectReport';
+import { ProjectReviewQueue } from './ProjectReviewQueue';
 import { ProjectUpNext } from './ProjectUpNext';
 import { RecentCommitsSection } from './RecentCommits';
 import { RepositoriesTab } from './RepositoriesTab';
 import { BACK_ICON } from '../../ui/icons';
-import { DatePicker } from '../../ui/DatePicker';
 import { ProjectColorProvider } from '../../ui/ProjectColor';
 import { AmbientArea } from '../../ui/AmbientField';
 import { TabIndicator } from '../../ui/TabIndicator';
@@ -48,6 +48,7 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
   const [background] = useBoardBackground(projectId);
   const [customColors] = useCustomColors(projectId);
   const [carrying, setCarrying] = useState(false);
+  const moved = Object.keys(useCanvas(projectId)).length > 0;
 
   if (project.isPending) return <Loading what="project" />;
   if (project.error || !project.data) {
@@ -69,15 +70,20 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
 
   return (
     <ProjectColorProvider color={detail.project.color}>
-      <header className="page-header">
-        <a className="back-link" href={href('/projects')}>
-          <BACK_ICON aria-hidden="true" />
-          Projects
-        </a>
-        {/* The Overview names the project in its About block; the other tabs keep it for screen readers. */}
-        {tab === 'overview' ? null : <h1 className="visually-hidden">{detail.project.name}</h1>}
-        <ProjectStatusBadge status={detail.project.status} />
+      <header className="page-header project-header">
+        <div className="project-header-status">
+          <a className="back-link" href={href('/projects')}>
+            <BACK_ICON aria-hidden="true" />
+            Projects
+          </a>
+          <ProjectStatusBadge status={detail.project.status} />
+        </div>
         <div className="actions">
+          {tab === 'overview' && moved ? (
+            <button className="button button-quiet" type="button" title="Restore the default Overview layout" onClick={() => resetCanvas(projectId)}>
+              Reset layout
+            </button>
+          ) : null}
           <a className="button button-quiet" href={href(`${base}/communications`, { new: 'request' })}>
             Capture request
           </a>
@@ -101,7 +107,7 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
       </nav>
 
       <AmbientArea pattern={tab === 'tasks' ? background : 'off'} paused={carrying} customColors={customColors}>
-        <div className="page-body project-body">
+        <div className={tab === 'overview' ? 'page-body project-body project-overview' : 'page-body project-body'}>
           {tab === 'overview' ? <OverviewTab detail={detail} /> : null}
           {tab === 'tasks' ? <Board projectId={projectId} onCarrying={setCarrying} /> : null}
           {tab === 'context' ? <ContextPanel projectId={projectId} /> : null}
@@ -125,69 +131,19 @@ export function ProjectPage({ projectId, tab }: { projectId: Id; tab: string }) 
 
 function OverviewTab({ detail }: { detail: ProjectDetail }) {
   const { project } = detail;
+  const blocks: CanvasBlock[] = [
+    { id: 'commits', label: 'Repositories', content: <RecentCommitsSection detail={detail} /> },
+    { id: 'up-next', label: 'My Tasks', content: <ProjectUpNext projectId={project.id} /> },
+    { id: 'report', label: 'Progress', content: <ProjectReport detail={detail} /> },
+    { id: 'review', label: 'Needs your review', content: <ProjectReviewQueue projectId={project.id} /> },
+  ];
   return (
-    <div className="stack">
-      {/* The project's facts (key, priority, due date, counts) were here; to come back elsewhere. */}
-      <div className="columns-2 project-top">
-        <ProjectAbout project={project} />
-        <ProjectReport detail={detail} />
-      </div>
-      <div className="project-next-row">
-        <ProjectUpNext projectId={project.id} />
-        <MilestonesSection detail={detail} />
-      </div>
-      <RecentCommitsSection detail={detail} />
-      <CostComparisonSection projectId={project.id} />
+    <div className="stack overview-panel">
+      <ProjectAbout project={project} />
+      <OverviewCanvas projectId={project.id} blocks={blocks} />
+      {/* Not a tile on the board: archiving and deleting stay in one place, at the end. */}
       <DangerSection detail={detail} />
     </div>
-  );
-}
-
-function MilestonesSection({ detail }: { detail: ProjectDetail }) {
-  const act = useAct();
-  const [title, setTitle] = useState('');
-  const [targetDate, setTargetDate] = useState('');
-  const [weight, setWeight] = useState('1');
-
-  function add(event: FormEvent) {
-    event.preventDefault();
-    void act.run((c) => c.addMilestone(detail.project.id, { title, targetDate: targetDate || null, weight: Number(weight) || 1 }), () => {
-      setTitle('');
-      setTargetDate('');
-      setWeight('1');
-    });
-  }
-
-  return (
-    <Section title={<>Milestones (<Ticker value={detail.milestones.length} />)</>}>
-      {detail.milestones.length === 0 ? <p className="faint">None defined.</p> : null}
-      <ul className="plain-list">
-        {detail.milestones.map((milestone) => (
-          <li key={milestone.id}>
-            <label className="check grow">
-              <input type="checkbox" checked={milestone.completedAt !== null} onChange={(e) => void act.run((c) => c.setMilestoneCompleted(milestone.id, e.target.checked))} />
-              <span className={milestone.completedAt !== null ? 'done-text' : undefined}>{milestone.title}</span>
-            </label>
-            <span className="faint">
-              weight {milestone.weight}
-              {milestone.targetDate ? ` · ${formatDate(milestone.targetDate)}` : ''}
-            </span>
-            <button className="button button-quiet button-small" type="button" aria-label={`Remove milestone ${milestone.title}`} onClick={() => void act.run((c) => c.removeMilestone(milestone.id))}>
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form className="inline-form" style={{ marginTop: 'var(--space-3)' }} onSubmit={add}>
-        <input className="input" aria-label="New milestone" placeholder="Add a milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <DatePicker style={{ flex: '0 0 200px' }} aria-label="Target date" value={targetDate} onChange={setTargetDate} />
-        <input className="input" style={{ flex: '0 0 72px' }} type="number" min={1} max={100} aria-label="Weight" title="Weight: how much this milestone counts towards progress" value={weight} onChange={(e) => setWeight(e.target.value)} />
-        <button className="button" type="submit" disabled={!title.trim()}>
-          Add
-        </button>
-      </form>
-      <ErrorNote error={act.error} />
-    </Section>
   );
 }
 

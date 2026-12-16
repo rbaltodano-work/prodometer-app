@@ -9,18 +9,21 @@
 // `transition` (here the config is fixed for the canvas's life), and rendering runs on a
 // Reanimated UI-thread worklet (here, requestAnimationFrame on the page).
 //
-// Frame rate: a frame is drawn on every animation frame, at the display's rate. Nothing
+// Frame rate: a frame is drawn on every animation frame, at the display's rate, and always
+// at the screen's own sharpness (up to MAX_PIXEL_RATIO): the resolution never drops. Nothing
 // heavy runs on the main thread: the mesh is built in a worker and shared (mesh.ts), the
 // pipelines compile asynchronously, and a frame's own work there is about 0.2 ms of
-// command encoding. The GPU's share is held to half a display frame by drawing at the
-// resolution that fits (pace.ts) and scaling the canvas up to its box.
+// command encoding. The GPU's share is kept small by drawing at full resolution only what
+// can be seen sharp through the glass (near.ts, renderer.ts). On a GPU too slow even for
+// that, the work behind the glass is spread over two frames (pace.ts), never the resolution.
 //
 // Without WebGPU (an older webview, tests) nothing is drawn and nothing fails.
 
 import { DEFAULTS, MAX_PIXEL_RATIO, PRESETS, STILL_TIME, type WindowBloomConfig, type WindowBloomPreset } from './constants';
 import { loadGardenMesh } from './mesh';
-import { GpuTimer, ResolutionGovernor, startRatio } from './pace';
-import { createPipelines, createTargets, destroyPipelines, destroyTargets, drawFrame, writeUniforms, type Frame } from './renderer';
+import { nearDistance, nearIndices } from './near';
+import { GpuTimer, WorkGovernor } from './pace';
+import { createPipelines, createTargets, destroyPipelines, destroyTargets, drawFrame, writeUniforms, type Frame, type FramePart } from './renderer';
 import { hexToRgba, packUniforms, UNIFORM_FLOATS } from './uniforms';
 
 export interface WindowBloomOptions {
@@ -80,8 +83,11 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
   void (async () => {
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter || stopped) return;
-    const timestamps = adapter.features.has('timestamp-query');
-    const device = await adapter.requestDevice(timestamps ? { requiredFeatures: ['timestamp-query'] } : undefined);
+    // Clip distances let the full-resolution pass skip what is too far behind the glass to
+    // be sharp (renderer.ts); without them it is left empty in the shader instead.
+    // Timestamps measure each frame's GPU time for the work governor (pace.ts).
+    const wanted: GPUFeatureName[] = ['clip-distances', 'timestamp-query'];
+    const device = await adapter.requestDevice({ requiredFeatures: wanted.filter((name) => adapter.features.has(name)) });
     if (stopped) {
       device.destroy();
       return;
@@ -103,25 +109,29 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
     };
 
     const format = navigator.gpu.getPreferredCanvasFormat();
-    const pipelines = await createPipelines(device, format, 'garden', glass, await mesh);
+    const config = resolveConfig(options);
+    const garden = await mesh;
+    if (stopped) return;
+    const near = glass ? { indices: nearIndices(garden, config), distance: nearDistance(config) } : undefined;
+    const pipelines = await createPipelines(device, format, 'garden', glass, garden, near);
     if (stopped) {
       destroyPipelines(pipelines);
       return;
     }
     context.configure({ device, format, alphaMode: 'opaque' });
-    const config = resolveConfig(options);
     const speed = Math.max(options.speed ?? 1, 0);
     const packed = new Float32Array(UNIFORM_FLOATS);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const first = host.size();
-    const governor = new ResolutionGovernor(startRatio(first.width, first.height, sharpest()), sharpest());
+
+    const governor = new WorkGovernor();
     const timer = new GpuTimer(device);
     const intervals: number[] = [];
-
     let frame: Frame | null = null;
     let seconds = reduce?.matches ? STILL_TIME : 0;
     let lastTick = 0;
     let request = 0;
+    /** Which half of the work the next spread frame does. */
+    let half: FramePart = 'scene';
 
     /** The display's refresh interval: the median of recent animation-frame gaps. */
     function refreshMs(): number {
@@ -133,9 +143,7 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
     /** New targets when the canvas's pixel size changes; the uniforms carry the viewport. */
     function fit(): Frame {
       const css = host.size();
-      governor.setMaxRatio(sharpest());
-      // A still frame is drawn once, so it can afford full sharpness.
-      const ratio = reduce?.matches ? sharpest() : governor.ratio;
+      const ratio = sharpest();
       const width = Math.max(1, Math.round(css.width * ratio));
       const height = Math.max(1, Math.round(css.height * ratio));
       if (frame && frame.viewport.width === width && frame.viewport.height === height) return frame;
@@ -162,6 +170,7 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
       return next;
     }
 
+    /** A whole frame: what a still frame, or one after a resize or pause, draws. */
     const draw = () => drawFrame(fit(), seconds);
 
     const measured = (gpuMs: number) => {
@@ -178,8 +187,13 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
         if (intervals.length > INTERVALS) intervals.shift();
       }
       seconds += (Math.min(gap, MAX_STEP_MS) / 1000) * speed;
+      let part: FramePart = 'all';
+      if (governor.spread) {
+        part = half;
+        half = half === 'scene' ? 'layers' : 'scene';
+      }
       timer.begin();
-      draw();
+      drawFrame(fit(), seconds, part);
       timer.end(measured);
     }
 
@@ -214,7 +228,7 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
       device.destroy();
     };
   })().catch((error: unknown) => {
-    if (!stopped) console.error('[WindowBloom] Could not start:', error);
+    if (!stopped) console.error(`[WindowBloom] Could not start: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
   });
 
   return stop;

@@ -12,7 +12,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { Id } from '../domain/types';
 
 /** The garden's weathers, as its menu lists them. Each is one of Window Bloom's presets. */
-export const GARDEN_VARIANTS = ['clear', 'golden', 'sunny', 'autumn', 'rainy'] as const;
+export const GARDEN_VARIANTS = ['clear', 'golden', 'sunny', 'autumn', 'rainy', 'midnight'] as const;
 export type GardenVariant = (typeof GARDEN_VARIANTS)[number];
 
 /**
