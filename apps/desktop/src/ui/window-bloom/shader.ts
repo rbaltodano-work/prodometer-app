@@ -1,3 +1,4 @@
+import { LOOK_INDEX } from './constants';
 import { COLOR, GARDEN_ROOT, PART } from './geometry';
 import { UNIFORM_STRUCT } from './uniforms';
 
@@ -112,6 +113,7 @@ fn bgNoise(p: vec2f) -> f32 {
 // the eye. Only one very wide, still swell keeps the edge from reading as a ruler-straight
 // gradient. The corners sit a touch darker, so the pale flowers in the middle glow.
 fn backdropAt(pos: vec2f) -> vec3f {
+  if (u32(U.look + 0.5) == ${LOOK_INDEX.paper}u) { return paperAt(pos); }
   let sky = skyAt(pos.y);
   let amount = clamp(U.foliage, 0.0, 1.0);
   if (amount <= 0.0) { return sky; }
@@ -123,6 +125,23 @@ fn backdropAt(pos: vec2f) -> vec3f {
   let d = uv - vec2f(0.5, 0.48);
   let vignette = 1.0 - 0.35 * amount * smoothstep(0.15, 0.75, dot(d, d) * 2.2);
   return color * vignette;
+}
+
+// Paper, linear: the background colour with a little tooth, a few fibres, faint clouding,
+// and a gentle falloff toward the edges. Measured in points, so it keeps its grain at any
+// resolution. The pressed scene's backdrop, and the print's paper.
+fn paperAt(pos: vec2f) -> vec3f {
+  let base = toLinear(U.backgroundColor.rgb);
+  let p = pos / max(U.viewport.z, 0.5);
+  let f1 = bgNoise(vec2f(p.x * 0.9, p.y * 0.06) + vec2f(13.0, 0.0));
+  let f2 = bgNoise(vec2f(p.x * 0.07 + p.y * 0.05, p.y * 0.8) + vec2f(71.0, 5.0));
+  let fibre = 0.5 * (smoothstep(0.62, 0.9, f1) + smoothstep(0.65, 0.92, f2));
+  let tooth = bgNoise(p * 0.55) * 0.6 + bgNoise(p * 1.7 + vec2f(31.0, 9.0)) * 0.4;
+  let cloud = bgNoise(p * 0.006 + vec2f(3.0, 0.0));
+  var c = base * (0.965 + 0.05 * tooth + 0.035 * cloud) * (1.0 - 0.035 * fibre) + vec3f(0.006) * fibre;
+  let uv = pos / U.viewport.xy - vec2f(0.5);
+  c *= 1.0 - 0.12 * smoothstep(0.25, 0.8, length(uv * vec2f(1.0, 1.15)));
+  return c;
 }
 
 // The frost itself, linear: what's behind the glass, lifted only slightly toward white,
@@ -276,6 +295,12 @@ fn grassOffset(v: VertexIn, t: f32) -> vec3f {
   return grassOffsetU(v, t, v.shade);
 }
 
+/** Parts that bend along their own length by their give (see place). */
+fn bends(part: f32) -> bool {
+  let p = u32(part);
+  return p == ${PART.kelp}u || p == ${PART.coral}u;
+}
+
 // Turns p about the garden's roots: first forward or back, then sideways.
 fn bent(p: vec3f, angle: vec2f) -> vec3f {
   let cx = cos(angle.x); let sx = sin(angle.x);
@@ -315,6 +340,13 @@ fn place(v: VertexIn, time: f32) -> vec3f {
   if (u32(v.part) == ${PART.grass}u) {
     return v.position + grassOffset(v, t);
   }
+  // Kelp, sea grass, tentacles and coral bend along their own length like grass, as far as
+  // their give says (0 = still), and spread with their plant.
+  if (bends(v.part)) {
+    var bentP = v.position + grassOffset(v, t) * v.give;
+    bentP.x += v.spread * (framing().w - 1.0);
+    return bentP;
+  }
   let angle = windAt(v, t);
   var p = ${ROOTS} + bent(v.position - ${ROOTS}, angle) + flutter(v, t);
   // A flower the wind pushes forward meets the pane and spreads flat on it, rather than
@@ -329,8 +361,10 @@ fn place(v: VertexIn, time: f32) -> vec3f {
 }
 
 // The key light: soft daylight from the upper left front. Points toward the light.
+// sunShift moves it across: from the upper left (0, as tuned), over the top, to the upper right (1).
 fn keyLight() -> vec3f {
-  return normalize(vec3f(-0.38, 0.72, 0.58));
+  let side = 1.0 - 2.0 * clamp(U.sunShift, 0.0, 1.0);
+  return normalize(vec3f(-0.38 * side, 0.72 + 0.25 * (1.0 - abs(side)), 0.58));
 }
 
 // Position in the key light's view, centred on the cluster: x, y across the beam, z toward it.
@@ -371,6 +405,11 @@ fn vs(v: VertexIn) -> VertexOut {
     let e = 0.06;
     let slope =
       (grassOffsetU(v, t, v.shade + e) - grassOffsetU(v, t, v.shade - e)) / (2.0 * e);
+    out.normal = bent(v.normal, vec2f(slope.y * 0.14, -slope.x * 0.14));
+  } else if (bends(v.part)) {
+    let e = 0.06;
+    let slope =
+      (grassOffsetU(v, t, v.shade + e) - grassOffsetU(v, t, v.shade - e)) / (2.0 * e) * v.give;
     out.normal = bent(v.normal, vec2f(slope.y * 0.14, -slope.x * 0.14));
   } else {
     out.normal = bent(v.normal, windAt(v, t));
@@ -418,6 +457,7 @@ fn petalTint(color: u32) -> vec3f {
     case ${COLOR.wild}u: { return toLinear(U.wildColor.rgb); }
     case ${COLOR.breath}u: { return toLinear(U.breathColor.rgb); }
     case ${COLOR.pinkLily}u: { return toLinear(U.pinkLilyColor.rgb); }
+    case ${COLOR.snowdropOuter}u, ${COLOR.snowdropInner}u: { return toLinear(U.daisyColor.rgb); }
     default: { return toLinear(U.lilyColor.rgb); }
   }
 }
@@ -469,6 +509,17 @@ fn petal(shade: f32, across: f32, tint: u32) -> Material {
   } else if (tint == ${COLOR.daisy}u) {
     color *= 0.965 + 0.035 * shade;
     color *= 1.0 - 0.035 * vein;
+  } else if (tint == ${COLOR.snowdropOuter}u) {
+    // Snowdrop outer tepal: pure white, faint green veins, green-white where it leaves the ovary.
+    color = mix(color, throat, 0.35 * (1.0 - smoothstep(0.0, 0.18, shade)));
+    color *= 1.0 - 0.05 * vein;
+  } else if (tint == ${COLOR.snowdropInner}u) {
+    // Inner tepal: the green inverted-V mark at its tip, either side of the notch.
+    let mark = smoothstep(0.62, 0.78, shade) * (1.0 - smoothstep(0.93, 1.0, shade)) *
+      smoothstep(0.05, 0.25, abs(across)) * (1.0 - smoothstep(0.75, 0.95, abs(across)));
+    color = mix(color, toLinear(U.leafColor.rgb) * 1.2, 0.85 * mark);
+    color = mix(color, throat, 0.3 * (1.0 - smoothstep(0.0, 0.25, shade)));
+    color *= 1.0 - 0.06 * vein;
   } else if (tint == ${COLOR.wild}u) {
     // Purple wildflower: a pale heart around its centre, veins a deeper purple.
     color = mix(vec3f(0.96, 0.94, 0.99), color, smoothstep(0.04, 0.42, shade));
@@ -488,7 +539,8 @@ fn petal(shade: f32, across: f32, tint: u32) -> Material {
 }
 
 fn material(part: u32, shade: f32, across: f32, tint: u32, seed: f32) -> Material {
-  let green = toLinear(U.leafColor.rgb);
+  // Greenery marked dry (dried grass, seed heads, bark) takes the dry colour.
+  let green = select(toLinear(U.leafColor.rgb), toLinear(U.dryColor.rgb), tint == ${COLOR.dry}u);
   let throat = toLinear(U.throatColor.rgb);
   switch part {
     case ${PART.petal}u: { return petal(shade, across, tint); }
@@ -519,6 +571,14 @@ fn material(part: u32, shade: f32, across: f32, tint: u32, seed: f32) -> Materia
       return Material(mix(green * 1.55, tip, 0.2 + 0.6 * shade), 0.3, 0.38, 0.25, 0.5);
     }
     case ${PART.leaf}u: {
+      if (tint == ${COLOR.round}u) {
+        // A round, peltate leaf: veins radiating from where the petiole meets it, a pale dot there.
+        let ray = smoothstep(0.92, 1.0, cos(across * 3.14159 * 9.0)) * smoothstep(0.08, 0.3, shade) * (1.0 - smoothstep(0.75, 1.0, shade));
+        var round = green * (1.05 - 0.15 * shade);
+        round = mix(round, green * 1.5, 0.35 * ray + 0.5 * (1.0 - smoothstep(0.0, 0.08, shade)));
+        round *= 0.95 + 0.1 * valueNoise(vec2f(across * 3.0, shade * 4.0));
+        return Material(round, 0.25, 0.55, 0.12, 0.5);
+      }
       // A pale midrib, fine secondary veins running diagonally off it, and broad tonal drift.
       let rib = exp(-pow(across / 0.07, 2.0));
       var color = green * (0.78 + 0.3 * smoothstep(0.0, 0.5, shade));
@@ -552,7 +612,109 @@ fn material(part: u32, shade: f32, across: f32, tint: u32, seed: f32) -> Materia
     case ${PART.calyx}u: {
       return Material(green * 1.08 * (0.85 + 0.3 * shade), 0.2, 0.4, 0.1, 0.5);
     }
+    case ${PART.kelp}u: {
+      // Kelp (colour 0): olive gold, paler and more translucent toward the tip, its surface
+      // finely mottled. Sea grass (colour 1): greener.
+      // Kelp: olive gold, paler and more translucent toward the surface; blades (colour 0)
+      // with a darker midline and fine mottling, the stipe (2) a deeper brown, gas
+      // bladders (3) glossy and golden. Sea grass (1): greener, with fine parallel veins.
+      let kelp = toLinear(U.leafColor.rgb);
+      if (tint == 1u) {
+        var grass = mix(kelp, throat, 0.6) * (0.7 + 0.4 * smoothstep(0.0, 0.85, shade));
+        grass *= 0.97 + 0.03 * sin(across * 26.0);
+        return Material(grass, 0.45, 0.25, 0.12, 0.55);
+      }
+      if (tint == 2u) { return Material(kelp * vec3f(0.62, 0.55, 0.45), 0.2, 0.25, 0.1, 0.5); }
+      if (tint == 3u) { return Material(kelp * vec3f(1.15, 1.02, 0.7), 0.5, 0.75, 0.3, 0.6); }
+      var color = kelp * (0.7 + 0.42 * smoothstep(0.0, 1.0, shade));
+      color *= 1.0 - 0.16 * exp(-pow(across / 0.1, 2.0));
+      color *= 0.88 + 0.24 * valueNoise(vec2f(across * 4.0 + seed * 3.0, shade * 60.0));
+      return Material(color, 0.7, 0.35, 0.15, 0.65);
+    }
+    case ${PART.berry}u: {
+      // Glossy, with the dark dried calyx at its blossom end.
+      let calyx = 1.0 - 0.75 * smoothstep(0.9, 0.97, shade);
+      return Material(toLinear(U.accentColor.rgb) * (0.85 + 0.15 * shade) * calyx, 0.25, 1.0, 0.2, 0.4);
+    }
+    case ${PART.cap}u: {
+      // Gills and stalk (colour 1): pale, finely ribbed. The cap: deeper at the crown,
+      // lighter toward the rim, faintly speckled.
+      // Gills (colour 1): pale, shadowed deep between them. Stalk (2): pale, finely fibrous.
+      // Cap (0): darkest at the crown, paling to the margin, with fine radial streaks.
+      let pale = toLinear(U.accent2Color.rgb);
+      if (tint == 1u) {
+        let gill = 0.7 + 0.3 * pow(abs(sin(across * 3.14159 * 46.0)), 0.5);
+        return Material(pale * gill * 0.85, 0.3, 0.05, 0.1, 0.5);
+      }
+      if (tint == 2u) {
+        let fibre = 0.9 + 0.1 * valueNoise(vec2f(across * 40.0, shade * 6.0));
+        return Material(pale * fibre * (0.8 + 0.2 * shade), 0.35, 0.12, 0.25, 0.5);
+      }
+      let cap = toLinear(U.accentColor.rgb);
+      var color = mix(cap * 0.62, mix(cap, pale, 0.35), smoothstep(0.05, 0.95, shade));
+      color *= 0.93 + 0.1 * valueNoise(vec2f(across * 60.0, shade * 3.0));
+      return Material(color, 0.25, 0.45, 0.2, 0.5);
+    }
+    case ${PART.stone}u: {
+      let grit = valueNoise(vec2f(across * 9.0, shade * 7.0)) * 0.6 + valueNoise(vec2f(across * 31.0, shade * 23.0)) * 0.4;
+      if (tint == 1u) {
+        // A moss cushion: dense, deep green, lighter where the tips catch the light.
+        let moss = toLinear(U.leafColor.rgb) * (0.5 + 0.4 * grit);
+        return Material(mix(moss, throat * 0.6, 0.3 * grit), 0.1, 0.05, 0.4, 0.5);
+      }
+      if (tint == 2u) {
+        // A snow bank: bright, softly translucent.
+        return Material(toLinear(U.stoneColor.rgb) * (0.94 + 0.06 * grit), 0.35, 0.25, 0.25, 0.8);
+      }
+      return Material(toLinear(U.stoneColor.rgb) * (0.65 + 0.5 * grit), 0.0, 0.12, 0.05, 0.4);
+    }
+    case ${PART.coral}u: {
+      // Coral and anemones, by colour: accent, blue-violet, orange, purple; each paling
+      // toward its tips into the second accent.
+      // The colour is a palette plus 8 × the part (sceneMeshes.ts CORAL): tentacles and
+      // branches, an anemone's column, its oral disc.
+      let palette = tint % 8u;
+      let role = tint / 8u;
+      var base = toLinear(U.accentColor.rgb);
+      if (palette == 1u) { base = toLinear(U.pinkLilyColor.rgb); }
+      if (palette == 2u) { base = toLinear(U.cosmosColor.rgb); }
+      if (palette == 3u) { base = toLinear(U.wildColor.rgb); }
+      let pale = toLinear(U.accent2Color.rgb);
+      if (role == 1u) {
+        // Column: vertical stripes, deeper toward the foot.
+        let stripe = 0.82 + 0.18 * sin(across * 3.14159 * 16.0);
+        return Material(base * stripe * (0.6 + 0.4 * smoothstep(0.0, 0.2, shade)), 0.3, 0.35, 0.2, 0.5);
+      }
+      if (role == 2u) {
+        // Oral disc: radiating lines, a pale ring, the mouth dark in the middle.
+        let ray = 0.75 + 0.25 * sin(across * 3.14159 * 24.0);
+        let r = (shade - 0.2) / 0.08;
+        var discColor = mix(base * 0.5, mix(base, pale, 0.45) * ray, smoothstep(0.1, 0.35, r));
+        return Material(discColor, 0.4, 0.4, 0.2, 0.5);
+      }
+      // Tentacles and branches: translucent, paling toward the tip, the tip itself a pale bead.
+      var color = mix(base * 0.8, mix(base, pale, 0.5), smoothstep(0.45, 0.95, shade));
+      color = mix(color, pale, smoothstep(0.93, 0.99, shade));
+      return Material(color, 0.65, 0.35, 0.3, 0.65);
+    }
+    case ${PART.succulent}u: {
+      // A succulent's leaf: its colour, a waxy bloom (sheen), blushing at the tip.
+      // A succulent's leaf: paler toward its base, blushing at the tip and along the edges,
+      // under a powdery bloom that softens its highlight into a sheen.
+      let base = petalTint(tint);
+      var color = mix(base * 0.62, base * 0.85, smoothstep(0.0, 0.6, shade));
+      let edge = smoothstep(0.75, 1.0, abs(across));
+      color = mix(color, toLinear(U.accentColor.rgb) * 0.85, 0.55 * max(smoothstep(0.82, 1.0, shade), edge * 0.5));
+      return Material(color, 0.3, 0.12, 0.15, 0.55);
+    }
     default: {
+      // Bark: the dry colour, darkened and rougher.
+      if (tint == ${COLOR.dry}u) {
+        // Bark: rough, with pale lenticels dotted along it.
+        let bark = 0.8 + 0.2 * valueNoise(vec2f(shade * 60.0, across * 4.0));
+        let lenticel = step(0.9, valueNoise(vec2f(shade * 140.0, across * 9.0)));
+        return Material(green * vec3f(0.26, 0.22, 0.2) * bark * (1.0 + 0.6 * lenticel), 0.05, 0.12, 0.15, 0.5);
+      }
       // Stems: a deeper green, faintly striped along their length.
       let stripe = 0.95 + 0.05 * valueNoise(vec2f(shade * 22.0, 0.0));
       return Material(green * 0.98 * stripe, 0.12, 0.22, 0.2, 0.5);
@@ -646,12 +808,47 @@ fn cupShade(part: u32, shade: f32, tint: u32) -> f32 {
   }
 }
 
+// What a scene adds on top of the lighting: snow lying on whatever faces up, light rippling
+// down through water, and at night the glow of coral tips and mushrooms.
+fn extras(color: vec3f, part: u32, tint: u32, n: vec3f, world: vec3f, shade: f32, seed: f32, lit: f32) -> vec3f {
+  var c = color;
+  if (U.snow > 0.0) {
+    let lying = smoothstep(0.2, 0.6, n.y + 0.2 * (valueNoise(world.xz * 9.0 + world.y * 3.0) - 0.5));
+    let snow = vec3f(0.93, 0.96, 1.0) * (0.42 + 0.95 * max(dot(n, keyLight()), 0.0) * lit + 0.15 * n.y);
+    c = mix(c, snow, lying * clamp(U.snow, 0.0, 1.0));
+  }
+  if (U.caustics > 0.0) {
+    let t = U.time * 0.6;
+    let q = world.xz * 2.2 + vec2f(world.y * 0.35, world.y * 0.2);
+    let a = valueNoise(q + vec2f(t * 0.5, t * 0.3));
+    let b = valueNoise(q * 1.37 + vec2f(-t * 0.37, t * 0.45) + vec2f(7.3, 1.1));
+    let veins = pow(1.0 - min(abs(a - b) * 5.0, 1.0), 4.0);
+    let facing = clamp(n.y * 0.7 + 0.3, 0.0, 1.0);
+    // Stronger nearer the surface.
+    let near = smoothstep(-4.0, 3.0, world.y);
+    c += toLinear(U.sunColor.rgb) * veins * facing * U.caustics * (0.25 + 0.6 * near) * (0.4 + 0.6 * lit);
+  }
+  if (U.glow > 0.0) {
+    let glowColor = toLinear(U.accent2Color.rgb);
+    if (part == ${PART.coral}u) {
+      let pulse = 0.65 + 0.35 * sin(U.time * 1.3 + seed * 5.0 + world.y * 2.0);
+      c += glowColor * smoothstep(0.55, 1.0, shade) * pulse * U.glow * 1.6;
+    }
+    if (part == ${PART.cap}u) {
+      c += glowColor * U.glow * select(0.3, 0.75, tint == 1u) * (0.85 + 0.15 * sin(U.time * 0.7 + seed));
+    }
+  }
+  return c;
+}
+
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) facing: bool) -> @location(0) vec4f {
   let n = normalize(select(-in.normal, in.normal, facing));
   let view = normalize(vec3f(0.0, 0.0, ${CAMERA_Z}) - in.world);
   let m = material(in.part, in.shade, in.across, in.color, in.seed);
-  var color = light(m, n, view, in.occlusion, keyLit(in.world)) * cupShade(in.part, in.shade, in.color);
+  let lit = keyLit(in.world);
+  var color = light(m, n, view, in.occlusion, lit) * cupShade(in.part, in.shade, in.color);
+  color = extras(color, in.part, in.color, n, in.world, in.shade, in.seed, lit);
   // A petal's back is a different material to its front: greyer, greener, a touch
   // darker. The recurve shows both sides in one flower, so a pure-white back reads CG.
   if (!facing && in.part == ${PART.petal}u && in.color == ${COLOR.lily}u) {
@@ -679,7 +876,9 @@ fn fsGlass(in: VertexOut, @builtin(front_facing) facing: bool) -> GlassOut {
   let n = normalize(select(-in.normal, in.normal, facing));
   let view = normalize(vec3f(0.0, 0.0, ${CAMERA_Z}) - in.world);
   let m = material(in.part, in.shade, in.across, in.color, in.seed);
-  var color = light(m, n, view, in.occlusion, keyLit(in.world)) * cupShade(in.part, in.shade, in.color);
+  let lit = keyLit(in.world);
+  var color = light(m, n, view, in.occlusion, lit) * cupShade(in.part, in.shade, in.color);
+  color = extras(color, in.part, in.color, n, in.world, in.shade, in.seed, lit);
   // A petal's back is a different material to its front: greyer, greener, a touch
   // darker. The recurve shows both sides in one flower, so a pure-white back reads CG.
   if (!facing && in.part == ${PART.petal}u && in.color == ${COLOR.lily}u) {
@@ -693,7 +892,8 @@ fn fsGlass(in: VertexOut, @builtin(front_facing) facing: bool) -> GlassOut {
   // Greenery fades into shadow instead: thin far stems and grass faded to the pale sky
   // read as white lines; dimmed, they read as soft grey-green silhouettes behind frost.
   let greenery = in.part == ${PART.stem}u || in.part == ${PART.leaf}u ||
-    in.part == ${PART.grass}u || in.part == ${PART.calyx}u;
+    in.part == ${PART.grass}u || in.part == ${PART.calyx}u || in.part == ${PART.kelp}u ||
+    (in.part == ${PART.stone}u && in.color != 2u);
   let tint = select(vec3f(1.0), vec3f(${GREENERY_FADE.join(', ')}), greenery);
   let sky = backdropAt(in.clip.xy) * tint;
   color = mix(color, sky * 0.95, fog * 0.45);
@@ -772,6 +972,11 @@ struct Pass {
 }
 
 const LAYERS = ${LAYERS}.0;
+
+/** 1 with the sun at the upper left (as tuned), 0 overhead, -1 at the upper right: which way light slants. */
+fn sunSide() -> f32 {
+  return 1.0 - 2.0 * clamp(U.sunShift, 0.0, 1.0);
+}
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -979,9 +1184,9 @@ fn backlight(pos: vec2f, color: vec3f) -> vec3f {
 // deepest, most blurred plants cast the darkest shadow — backwards — and it read as a
 // grey-green ghost copy of the garden rather than a shadow.)
 fn shadowFrom(layer: texture_2d<f32>, uv: vec2f, index: f32, here: f32) -> f32 {
-  // Down and to the right in screen space, a little further for each layer back.
+  // Away from the sun in screen space (down and to the right as tuned), a little further for each layer back.
   let aspect = vec2f(U.viewport.y / U.viewport.x, 1.0);
-  let reach = vec2f(0.55, 0.85) * aspect * (0.006 + 0.011 * index);
+  let reach = vec2f(0.55 * sunSide(), 0.85) * aspect * (0.006 + 0.011 * index);
   // Blurred layers spread coverage thin; lifting it keeps their shadows solid at the core.
   let caster = 1.0 - pow(1.0 - textureSampleLevel(layer, bilinear, uv - reach, 0.0).a, 2.0);
   // Near casters block more light; far ones let skylight fill in under them.
@@ -995,7 +1200,7 @@ fn castShadowAt(uv: vec2f, px: vec2i, here: f32) -> f32 {
   // Flowers touching the glass: a crisp contact shadow from the sharp scene, softened
   // over four taps, so pressed petals visibly lift off what's behind them.
   let size = vec2i(U.viewport.xy) - 1;
-  let step = vec2f(0.55, 0.85) * 4.0 * U.viewport.z;
+  let step = vec2f(0.55 * sunSide(), 0.85) * 4.0 * U.viewport.z;
   var contact = 0.0;
   for (var k = 1; k <= 4; k++) {
     let at = clamp(px - vec2i(step * f32(k)), vec2i(0), size);
@@ -1036,11 +1241,13 @@ fn grade(c: vec3f) -> vec3f {
 // Low golden sun from beyond the upper left of the pane, 0 to about 1.3: a wide warm
 // glow off the corner and a soft shaft running down the left side, like sunlight
 // slanting across frosted glass late in the day. Measured in view heights.
+// sunShift moves it across the top, to beyond the upper right at 1.
 fn sunAt(pos: vec2f) -> f32 {
   let p = pos / U.viewport.y;
-  let rel = p - vec2f(-0.12, -0.03);
+  let shift = clamp(U.sunShift, 0.0, 1.0);
+  let rel = p - vec2f(mix(-0.12, U.viewport.x / U.viewport.y + 0.12, shift), -0.03);
   let glow = exp(-dot(rel, rel) * 4.2);
-  let dir = normalize(vec2f(0.32, 1.0));
+  let dir = normalize(vec2f(0.32 * sunSide(), 1.0));
   let along = dot(rel, dir);
   let across = abs(rel.x * dir.y - rel.y * dir.x);
   let shaft = exp(-pow(across / 0.15, 2.0)) * smoothstep(-0.1, 0.15, along) * exp(-max(along, 0.0) * 0.9);
@@ -1055,7 +1262,7 @@ fn fernShadow(pos: vec2f) -> f32 {
   let p = pos / U.viewport.y;
   let t = U.time * max(U.windSpeed, 0.0);
   // Stretch the patches along the light's slant, down and to the right.
-  let along = normalize(vec2f(0.45, 1.0));
+  let along = normalize(vec2f(0.45 * sunSide(), 1.0));
   let q = vec2f(dot(p, along), p.x * along.y - p.y * along.x);
   let sway = vec2f(0.03 * sin(t * 0.31), 0.02 * sin(t * 0.47 + 1.3));
   let big = cellNoise((q + sway) * vec2f(3.2, 6.5));
@@ -1066,6 +1273,244 @@ fn fernShadow(pos: vec2f) -> f32 {
 
 fn over(top: vec4f, below: vec3f) -> vec3f {
   return top.rgb + below * (1.0 - top.a);
+}
+
+// ---- The scenes' finishes (scenes.ts) --------------------------------------
+
+/** The scene at a pixel, as the plain stack of layers over the backdrop, without the glass's effects. */
+fn stackAt(pos: vec2f) -> vec3f {
+  let uv = pos / U.viewport.xy;
+  var c = backdropAt(pos);
+  c = over(textureSampleLevel(layer4, bilinear, uv, 0.0), c);
+  c = over(textureSampleLevel(layer3, bilinear, uv, 0.0), c);
+  c = over(textureSampleLevel(layer2, bilinear, uv, 0.0), c);
+  c = over(textureSampleLevel(layer1, bilinear, uv, 0.0), c);
+  let px = clamp(vec2i(pos), vec2i(0), vec2i(U.viewport.xy) - 1);
+  let sharp = textureLoad(sceneColor, px, 0);
+  let d = textureLoad(sceneDistance, px, 0).r / max(sharp.a, 0.0001);
+  return over(sharp * share(0.0, d), c);
+}
+
+/** Coverage of a halftone screen at an angle, cell pixels between dots, for an ink density 0–1. */
+fn halftone(pos: vec2f, angle: f32, cell: f32, density: f32) -> f32 {
+  let c = cos(angle);
+  let s = sin(angle);
+  let p = vec2f(c * pos.x - s * pos.y, s * pos.x + c * pos.y) / cell;
+  let f = fract(p) - vec2f(0.5);
+  let r = sqrt(clamp(density, 0.0, 1.0)) * 0.72;
+  return 1.0 - smoothstep(r - 1.0 / cell, r + 1.0 / cell, length(f));
+}
+
+// A two-ink risograph print. The blue drum carries the scene's darks (the sky's blue, the
+// leaves, the shadows); the pink drum its warm colours (petal blush, stamens), a little out
+// of register. Each ink is a halftone screen at its own angle; where they overlap they
+// mix to violet; the ink lies a little patchy on the paper's tooth. On dark paper the
+// inks are light, and carry the scene's lights instead. Returns display colour.
+fn printed(pos: vec2f, color: vec3f) -> vec3f {
+  let paper = paperAt(pos);
+  let dark = dot(toLinear(U.backgroundColor.rgb), vec3f(0.3, 0.59, 0.11)) < 0.2;
+  let shift = vec2f(1.6, -1.2) * U.viewport.z;
+  let a = pow(clamp(color, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+  let b = pow(clamp(stackAt(pos + shift), vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+  let lumA = dot(a, vec3f(0.3, 0.59, 0.11));
+  let lumB = dot(b, vec3f(0.3, 0.59, 0.11));
+  let warm = max(b.r - 0.5 * (b.g + b.b), 0.5 * (b.r + b.b) - b.g);
+  var blue = clamp((1.0 - lumA) * 1.3 - 0.14, 0.0, 1.0);
+  var pink = clamp(warm * 3.2 + (1.0 - lumB) * 0.22 - 0.04, 0.0, 1.0);
+  if (dark) {
+    blue = clamp(lumA * 1.3 - 0.12, 0.0, 1.0);
+    pink = clamp(warm * 2.4 + lumB * 0.25 - 0.05, 0.0, 1.0);
+  }
+  let cell = 4.5 * U.viewport.z;
+  let tooth = 0.8 + 0.2 * cellNoise(pos / (2.5 * U.viewport.z));
+  let blueCover = halftone(pos, 0.2618, cell, blue) * tooth;
+  let pinkCover = halftone(pos + shift, 1.309, cell, pink) * tooth;
+  let blueInk = toLinear(U.accent2Color.rgb);
+  let pinkInk = toLinear(U.accentColor.rgb);
+  var c = paper;
+  if (dark) {
+    c = vec3f(1.0) - (vec3f(1.0) - c) * (vec3f(1.0) - blueInk * blueCover * 0.85);
+    c = vec3f(1.0) - (vec3f(1.0) - c) * (vec3f(1.0) - pinkInk * pinkCover * 0.85);
+  } else {
+    c *= mix(vec3f(1.0), blueInk, blueCover);
+    c *= mix(vec3f(1.0), pinkInk, pinkCover * 0.95);
+  }
+  return pow(c, vec3f(1.0 / 2.2));
+}
+
+/**
+ * One layer of things drifting in front of the scene, coverage 0–1: snowflakes, specks in
+ * water, fireflies. A jittered grid of cells (pixels) moving at drift cells a second, each
+ * cell holding one (or, past density, none) that wanders by wobble and is radius
+ * pixels across, its edge soft (0 sharp, 1 all falloff).
+ */
+fn drifting(pos: vec2f, cell: f32, drift: vec2f, radius: f32, soft: f32, density: f32, wobble: f32, seed: f32) -> f32 {
+  let t = U.time;
+  let p = pos / cell - drift * t;
+  let id = floor(p);
+  let f = fract(p);
+  var cover = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let o = vec2f(f32(x), f32(y));
+      // Wrapped, so the hash's cell numbers stay positive however long it has run.
+      let cid = fract((id + o) / 2048.0) * 2048.0 + vec2f(4096.0 + seed * 131.0, 4096.0);
+      if (hash(cid) > density) { continue; }
+      let h2 = hash(cid + vec2f(17.0, 3.0));
+      let h3 = hash(cid + vec2f(5.0, 29.0));
+      let sway = vec2f(sin(t * (0.6 + h2) + h3 * TAU), cos(t * (0.5 + h3) + h2 * TAU)) * wobble;
+      let centre = o + vec2f(0.1) + vec2f(h2, h3) * 0.8 + sway;
+      let d = length(f - centre) * cell;
+      let r = radius * (0.6 + 0.8 * hash(cid + vec2f(9.0, 41.0)));
+      cover = max(cover, 1.0 - smoothstep(r * (1.0 - soft), r, d));
+    }
+  }
+  return cover;
+}
+
+// Underwater: shafts of light fanning down from the surface, the surface itself shimmering
+// at the top of the frame, and specks drifting slowly in the water.
+fn underwater(pos: vec2f, color: vec3f) -> vec3f {
+  let p = pos / U.viewport.y;
+  let t = U.time;
+  let origin = vec2f(U.viewport.x / U.viewport.y * 0.5 + 0.3 * sin(t * 0.05), -0.9);
+  let d = p - origin;
+  let angle = atan2(d.x, d.y);
+  let n = cellNoise(vec2f(angle * 14.0 + t * 0.05 + 50.0, t * 0.12)) * 0.6 + cellNoise(vec2f(angle * 31.0 - t * 0.08 + 90.0, t * 0.2 + 9.0)) * 0.4;
+  let rays = smoothstep(0.5, 0.95, n) * exp(-max(p.y, 0.0) * 1.6);
+  let ripple = cellNoise(vec2f(p.x * 9.0 + t * 0.4 + 300.0, p.y * 30.0 - t * 0.6 + 300.0));
+  let shimmer = (1.0 - smoothstep(0.0, 0.14, p.y)) * smoothstep(0.45, 0.85, ripple);
+  let light = toLinear(U.sunColor.rgb);
+  var c = color + light * (rays * 0.32 + shimmer * 0.35) * U.caustics;
+  let amount = clamp(U.particles, 0.0, 1.0);
+  if (amount > 0.0) {
+    let z = U.viewport.z;
+    let specks = drifting(pos, 32.0 * z, vec2f(0.01, -0.03), 1.1 * z, 0.5, 0.5 * amount, 0.3, 1.0) * 0.45 +
+      drifting(pos, 90.0 * z, vec2f(-0.015, -0.02), 2.6 * z, 0.85, 0.4 * amount, 0.25, 2.0) * 0.3;
+    c = mix(c, light * (0.25 + 0.5 * U.flowerBrightness), specks);
+  }
+  return c;
+}
+
+// Winter: snow falling past the window in three depths, near flakes large and soft.
+fn snowfall(pos: vec2f, color: vec3f) -> vec3f {
+  let amount = clamp(U.particles, 0.0, 1.0);
+  let z = U.viewport.z;
+  let far = drifting(pos, 36.0 * z, vec2f(0.06, -0.5), 1.4 * z, 0.4, 0.55 * amount, 0.15, 3.0);
+  let mid = drifting(pos, 72.0 * z, vec2f(0.05, -0.45), 2.6 * z, 0.6, 0.5 * amount, 0.18, 4.0);
+  let near = drifting(pos, 160.0 * z, vec2f(0.04, -0.42), 6.5 * z, 0.92, 0.35 * amount, 0.12, 5.0);
+  let white = vec3f(0.95, 0.97, 1.0) * (0.45 + 0.55 * U.flowerBrightness);
+  var c = mix(color, white, far * 0.7);
+  c = mix(c, white, mid * 0.85);
+  return mix(c, white, near * 0.6);
+}
+
+// Terrarium at night: fireflies wandering low in the case, each a bright core in a soft halo.
+fn fireflies(pos: vec2f, color: vec3f) -> vec3f {
+  let z = U.viewport.z;
+  let drift = vec2f(0.02, -0.015);
+  let halo = drifting(pos, 170.0 * z, drift, 16.0 * z, 1.0, 0.3, 0.35, 6.0);
+  let core = drifting(pos, 170.0 * z, drift, 2.6 * z, 0.6, 0.3, 0.35, 6.0);
+  let pulse = 0.55 + 0.45 * sin(U.time * 1.7 + pos.x * 0.013 + pos.y * 0.007);
+  let low = smoothstep(0.15, 0.45, pos.y / U.viewport.y);
+  return color + toLinear(U.accent2Color.rgb) * (halo * 0.22 + core * 1.3) * pulse * low * U.glow;
+}
+
+/** A drop of condensation at a pixel: how it bends the view (pixels), how much of the pixel it covers, its highlight, and its dark rim. */
+struct Drop {
+  lens: vec2f,
+  inside: f32,
+  light: f32,
+  rim: f32,
+}
+
+// Drops on the inside of the glass, on a jittered grid. Each is a small lens: the view
+// through it is pulled from the other side of its centre (a drop magnifies and flips
+// what's behind it), with a highlight up and to the left and a dark rim opposite.
+fn dropsAt(pos: vec2f) -> Drop {
+  let cell = 34.0 * U.viewport.z;
+  let p = pos / cell;
+  let id = floor(p);
+  let f = fract(p);
+  var drop = Drop(vec2f(0.0), 0.0, 0.0, 0.0);
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let o = vec2f(f32(x), f32(y));
+      let cid = id + o + vec2f(4096.0, 8192.0);
+      if (hash(cid) > 0.45 * U.condensation + 0.04) { continue; }
+      let centre = o + vec2f(0.2) + vec2f(hash(cid + vec2f(3.0, 7.0)), hash(cid + vec2f(11.0, 2.0))) * 0.6;
+      let size = hash(cid + vec2f(23.0, 19.0));
+      let r = 0.1 + 0.32 * size * size;
+      let q = (f - centre) / vec2f(r, r * 1.12);
+      let d2 = dot(q, q);
+      if (d2 < 1.0) {
+        let inside = 1.0 - smoothstep(0.82, 1.0, d2);
+        if (inside > drop.inside) {
+          let dir = q / max(sqrt(d2), 0.0001);
+          drop = Drop(
+            -q * r * cell * 0.9 * inside,
+            inside,
+            1.0 - smoothstep(0.0, 0.32, length(q - vec2f(-0.35, -0.42))),
+            smoothstep(0.5, 1.0, d2) * (0.5 + 0.5 * dot(dir, vec2f(0.7071, 0.7071))),
+          );
+        }
+      }
+    }
+  }
+  return drop;
+}
+
+// Terrarium: the mist of tiny droplets between the big ones, thickest high on the glass,
+// clears inside each drop; drops brighten what they hold and catch the light.
+fn condensation(pos: vec2f, color: vec3f, blurred: vec3f, drop: Drop) -> vec3f {
+  let y = pos.y / U.viewport.y;
+  let patchy = 0.75 + 0.25 * cellNoise(pos / (120.0 * U.viewport.z) + vec2f(20.0, 20.0));
+  let mist = U.condensation * (0.3 + 0.7 * (1.0 - smoothstep(0.1, 0.9, y))) * patchy * (1.0 - drop.inside);
+  let level = clamp(dot(toLinear(U.skyTopColor.rgb), vec3f(0.33)) * 1.6, 0.2, 1.0);
+  var c = mix(color, blurred * 0.92 + vec3f(0.85, 0.87, 0.86) * 0.14 * level, mist * 0.55);
+  c *= 1.0 + 0.1 * drop.inside;
+  c *= 1.0 - 0.35 * drop.rim * drop.inside;
+  return c + vec3f(1.0, 0.98, 0.94) * drop.light * drop.inside * 0.7 * level;
+}
+
+/** Fine streaks along a direction: noise stretched far along it, as ice crystals grow in feathers. */
+fn streaks(pos: vec2f, dir: vec2f, scale: f32, seed: f32) -> f32 {
+  let q = vec2f(dot(pos, dir), dot(pos, vec2f(-dir.y, dir.x)));
+  return cellNoise(q / vec2f(scale * 9.0, scale) + vec2f(seed, seed * 1.7));
+}
+
+// Winter: ice growing in from the edges of the pane, thickest in the corners: feathery
+// crystals pointing inward, glinting, and through them the view blurred and pale.
+fn iceAt(pos: vec2f, color: vec3f, blurred: vec3f) -> vec3f {
+  let p = pos / U.viewport.y;
+  let w = U.viewport.x / U.viewport.y;
+  let toSide = min(p.x, w - p.x);
+  let toEnd = min(p.y, 1.0 - p.y);
+  let z = U.viewport.z;
+  let n = cellNoise(pos / (70.0 * z)) * 0.6 + cellNoise(pos / (23.0 * z) + vec2f(40.0, 0.0)) * 0.4;
+  let reach = 0.05 + 0.13 * U.frostEdge;
+  let near = min(min(toSide, toEnd), (toSide + toEnd) * 0.55) + (n - 0.5) * 0.1;
+  let edge = 1.0 - smoothstep(reach * 0.2, reach, near);
+  // Crystals grow inward: their feathers run toward the middle of the pane.
+  let inward = normalize(vec2f(w * 0.5, 0.5) - p + vec2f(0.0001));
+  let side = vec2f(-inward.y, inward.x);
+  let a = streaks(pos, normalize(inward + side * 0.6), 7.0 * z, 3.0);
+  let b = streaks(pos, normalize(inward - side * 0.6), 5.0 * z, 9.0);
+  let c = streaks(pos, inward, 12.0 * z, 17.0);
+  let feathers = smoothstep(0.55, 0.85, max(max(a, b), c));
+  let glitter = step(0.985, hash(floor(pos / max(z, 0.5)) + vec2f(4096.0, 4096.0)));
+  let ice = edge * clamp(U.frostEdge, 0.0, 1.0);
+  let level = clamp(dot(toLinear(U.glassColor.rgb), vec3f(0.33)) * 1.4, 0.25, 1.0);
+  var out = mix(color, blurred * 0.8 + vec3f(0.8, 0.86, 0.93) * 0.22 * level, ice * 0.7);
+  out += vec3f(0.88, 0.93, 1.0) * feathers * ice * 0.22 * level;
+  return out + vec3f(1.0) * glitter * ice * 0.6 * level;
+}
+
+// Pressed flowers: a few foxing spots, the brown freckles old paper gathers.
+fn aged(pos: vec2f, color: vec3f) -> vec3f {
+  let z = U.viewport.z;
+  let spots = smoothstep(0.8, 0.9, cellNoise(pos / (14.0 * z) + vec2f(70.0, 70.0))) * smoothstep(0.55, 0.8, cellNoise(pos / (90.0 * z) + vec2f(40.0, 40.0)));
+  return color * mix(vec3f(1.0), vec3f(0.92, 0.84, 0.7), spots * 0.35);
 }
 
 // Stacks the glass, then the layers from farthest to nearest, then the sharp layer at the glass.
@@ -1080,7 +1525,13 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let hereCover = textureLoad(sceneColor, here, 0).a;
   let hereDistance = textureLoad(sceneDistance, here, 0).r / max(hereCover, 0.0001);
   let pressed = (1.0 - smoothstep(${(CLEAR_DEPTH * 0.5).toFixed(3)}, ${(CLEAR_DEPTH * 1.8).toFixed(3)}, hereDistance)) * hereCover;
-  let bent = pos.xy + slope * ${BUMP_REFRACTION.toFixed(2)} * U.viewport.z * U.texture * (1.0 - 0.7 * pressed);
+  var bent = pos.xy + slope * ${BUMP_REFRACTION.toFixed(2)} * U.viewport.z * U.texture * (1.0 - 0.7 * pressed);
+  // Terrarium: drops of condensation lens what's behind them.
+  var drop = Drop(vec2f(0.0), 0.0, 0.0, 0.0);
+  if (U.condensation > 0.0) {
+    drop = dropsAt(pos.xy);
+    bent += drop.lens;
+  }
   let uv = bent / U.viewport.xy;
   // The sky through the window: the glass colour low down, where the haze sits, giving
   // way to the sky-top colour high up — a gradient, not a flat tint.
@@ -1142,6 +1593,22 @@ fn composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // grey; and they never go fully dark, because daylight scatters into them.
   let shadow = castShadowAt(uv, px, hereLayer) * clamp(U.castShadow, 0.0, 1.0) * 0.9;
   color = mix(color, color * vec3f(0.42, 0.5, 0.64), shadow);
+
+  // The scenes' own finishes (scenes.ts).
+  let look = u32(U.look + 0.5);
+  if (look == ${LOOK_INDEX.print}u) {
+    return vec4f(mono(printed(pos.xy, color)), 1.0);
+  }
+  if (look == ${LOOK_INDEX.water}u) { color = underwater(pos.xy, color); }
+  if (look == ${LOOK_INDEX.winter}u && U.particles > 0.0) { color = snowfall(pos.xy, color); }
+  if (look == ${LOOK_INDEX.terrarium}u && U.glow > 0.0) { color = fireflies(pos.xy, color); }
+  if (U.condensation > 0.0 || U.frostEdge > 0.0) {
+    // What the ice and the mist show: the scene as the blurred layers carry it.
+    let blurred = over(l2, over(l3, over(l4, backdropAt(pos.xy))));
+    if (U.condensation > 0.0) { color = condensation(pos.xy, color, blurred, drop); }
+    if (U.frostEdge > 0.0) { color = iceAt(pos.xy, color, blurred); }
+  }
+  if (look == ${LOOK_INDEX.paper}u) { color = aged(pos.xy, color); }
 
   let sheen = cellNoise(pos.xy / (${SHEEN_SIZE.toFixed(2)} * U.viewport.z)) - 0.5;
   // Inside the reflection the grid's edges catch more light and sparkle.

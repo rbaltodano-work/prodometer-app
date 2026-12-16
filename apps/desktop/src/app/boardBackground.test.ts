@@ -36,6 +36,13 @@ describe('board backgrounds', () => {
     expect(readBackground('project-a')).toBe('garden:autumn');
   });
 
+  it('keeps the garden following the clock, and each scene by name', () => {
+    expect(normalizeBackgrounds({ a: 'garden:dynamic', b: 'scene:winter', c: 'scene:pressed', d: 'scene:volcano' })).toEqual({ a: 'garden:dynamic', b: 'scene:winter', c: 'scene:pressed' });
+    saveBackground('project-a', 'scene:underwater');
+    forgetBackgrounds();
+    expect(readBackground('project-a')).toBe('scene:underwater');
+  });
+
   it('keeps the gradient with its colors, and reads a plain gradient as Dawn', () => {
     expect(normalizeBackgrounds({ a: 'gradient:bloom', b: 'gradient', c: 'gradient:neon' })).toEqual({ a: 'gradient:bloom', b: 'gradient:dawn' });
     saveBackground('project-a', 'gradient:lagoon');

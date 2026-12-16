@@ -69,7 +69,37 @@ export type WindowBloomConfig = {
   scatter: number;
   /** The milky frost veil (glass mode), 0–1: the further a plant sits behind the glass, the more it fades into the colour behind the glass, and the bare glass turns a little milky. Plants touching the pane stay crisp and full colour. 0 = off. */
   veil: number;
+  /** How the scene is finished (glass mode): through frosted glass, through aquarium water, through a terrarium's damp glass, through a frozen winter window, as a two-ink risograph print, or pressed on paper under glass. */
+  look: WindowBloomLook;
+  /** A scene's own accent: anemone and coral, mushroom caps, winter berries; in a print, the first ink. */
+  accentColor: string;
+  /** A second accent: coral and tentacle tips, mushroom gills, what glows at night; in a print, the second ink. */
+  accent2Color: string;
+  /** Rocks, pebbles and snow banks. */
+  stoneColor: string;
+  /** Dried grass, seed heads and bark. */
+  dryColor: string;
+  /** Snow lying on every upward-facing surface, 0–1. */
+  snow: number;
+  /** Water look: rippling light on the plants and shafts of light from the surface, 0–1. */
+  caustics: number;
+  /** Light of its own at night: coral and anemone tips, glowing mushrooms, fireflies, 0–1. */
+  glow: number;
+  /** Where the sun stands: 0 = upper left (as tuned), 0.5 = high in the middle, 1 = upper right. Moves its glow, its light on the plants and the shadows. */
+  sunShift: number;
+  /** Things drifting in front of the scene, 0–1: falling snow (winter), specks in the water (water look). */
+  particles: number;
+  /** Terrarium look: drops of condensation on the inside of the glass, and the mist between them, 0–1. */
+  condensation: number;
+  /** Winter look: ice crystals growing in from the edges of the pane, 0–1. */
+  frostEdge: number;
 };
+
+/** The finishes a scene can have (WindowBloomConfig.look). */
+export const LOOKS = ['glass', 'water', 'terrarium', 'winter', 'print', 'paper'] as const;
+export type WindowBloomLook = (typeof LOOKS)[number];
+/** Each look's number in the shader. */
+export const LOOK_INDEX = Object.fromEntries(LOOKS.map((look, i) => [look, i])) as Record<WindowBloomLook, number>;
 
 export const DEFAULTS = {
   lilyColor: '#f6f1e6',
@@ -107,6 +137,18 @@ export const DEFAULTS = {
   flowerOpacity: 1,
   scatter: 0.5,
   veil: 0,
+  look: 'glass',
+  accentColor: '#ff7a5c',
+  accent2Color: '#ffd6e8',
+  stoneColor: '#8b8478',
+  dryColor: '#bba783',
+  snow: 0,
+  caustics: 0,
+  glow: 0,
+  sunShift: 0,
+  particles: 0,
+  condensation: 0,
+  frostEdge: 0,
 } as const satisfies WindowBloomConfig;
 
 /** Weather / season moods for the world behind the glass, set with the `preset` prop. */

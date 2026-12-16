@@ -1,4 +1,5 @@
 import { gradientNoise, lerp, random, smoothstep } from './noise';
+import { buildScene } from './sceneMeshes';
 
 // A naturally growing botanical garden, built once as one mesh: y up, +z toward the viewer.
 // Every flower is a parametric surface (or a tube along a curve) generated here in code — no
@@ -19,6 +20,18 @@ export const PART = {
   /** The green sepals folded back under a flat flower. */
   calyx: 9,
   grass: 10,
+  /** A kelp blade, sea grass, a tentacle: bends along its own length like grass, by its give. */
+  kelp: 11,
+  /** A berry: glossy, in the accent colour. */
+  berry: 12,
+  /** A mushroom: its cap (colour 0) or its gills and stalk (colour 1). */
+  cap: 13,
+  /** A rock or pebble (colour 0), a moss cushion (1), a snow bank (2). */
+  stone: 14,
+  /** Coral and anemones: their colour deepening or paling toward the tips; bends like kelp. */
+  coral: 15,
+  /** A succulent's thick leaf, with a waxy bloom and blushing tip. */
+  succulent: 16,
 } as const;
 
 /**
@@ -45,16 +58,24 @@ export const COLOR = {
   wild: 3,
   breath: 4,
   pinkLily: 5,
+  /** On stems, leaves and grass: dried, in the dry colour (stems: bark). */
+  dry: 6,
+  /** A snowdrop's outer tepals: white, faintly green-veined. In the daisy colour. */
+  snowdropOuter: 7,
+  /** A snowdrop's inner tepals: white with a green mark at the tip. */
+  snowdropInner: 8,
+  /** On a leaf: round and peltate, its veins radiating from the centre. */
+  round: 9,
 } as const;
 
-type Vec3 = [number, number, number];
+export type Vec3 = [number, number, number];
 /**
  * shade: 0 at a part's base, 1 at its tip (on a disc: 0 at its centre, 1 at its rim).
  * across: -1–1 edge to edge on a petal or leaf (on a disc: the angle around it, wrapped).
  * occlusion: 0 = fully shadowed, 1 = open.
  */
-type Sample = { p: Vec3; shade: number; across?: number; occlusion?: number };
-type Surface = (u: number, v: number) => Sample;
+export type Sample = { p: Vec3; shade: number; across?: number; occlusion?: number };
+export type Surface = (u: number, v: number) => Sample;
 
 export type GardenMesh = { vertices: Float32Array; indices: Uint32Array };
 
@@ -62,7 +83,7 @@ export type GardenMesh = { vertices: Float32Array; indices: Uint32Array };
 const SEED = 23;
 /** Where every stem is gathered, below the view. Wind bends the garden about this point. */
 export const GARDEN_ROOT: Vec3 = [0.3, -3.9, -0.6];
-const ROOT_Y = -3.9;
+export const ROOT_Y = -3.9;
 // The whole composition is shrunk by this much around its own root point before it is
 // handed to the renderer: the garden was authored full-bleed (flowers cropped by every
 // edge of the frame), and at 0.8 it sits inside the frame with the glass visible around
@@ -75,7 +96,7 @@ const SCENE_SCALE = 0.8;
 // NDC y = -1 gives the ground line. Grass and foreground foliage are planted on it, so
 // they grow out of the bottom edge of the screen. (An earlier version of this helper
 // dropped the aspect factor, put the "edge" mid-screen, and the grass hung in the sky.)
-const frameBottom = (z: number) => -0.15 - (6 - z) * (1.75 / 6) * (1 / 0.46);
+export const frameBottom = (z: number) => -0.15 - (6 - z) * (1.75 / 6) * (1 / 0.46);
 const STEM_RADIUS = 0.019;
 /** WEB PORT: how many phone-widths of grass are planted: x out to about ±6.6 once scaled,
  * as wide as the view gets on a 21:9 screen beside the sidebar (see framing in shader.ts). */
@@ -94,7 +115,7 @@ const GRASS_WIDTH = 4.8;
 // the profile now, kept for the width/cross-section fades that still reference its span.
 // cup: how far the tepals wrap around the axis near the base. reach / spread: its stamens.
 // ---------------------------------------------------------------------------
-const LILY_STYLES = {
+export const LILY_STYLES = {
   trumpet: {
     inner: {
       length: 1,
@@ -142,7 +163,7 @@ const LILY_STYLES = {
     spread: 0.42,
   },
 } as const;
-type LilyStyle = (typeof LILY_STYLES)[keyof typeof LILY_STYLES];
+export type LilyStyle = (typeof LILY_STYLES)[keyof typeof LILY_STYLES];
 type Whorl = LilyStyle['inner'] | LilyStyle['outer'];
 
 /** Radius of the throat where the tepals start, in tepal lengths. */
@@ -258,7 +279,7 @@ function tepal(angle: number, spec: Whorl, style: LilyStyle, rand: () => number)
 // notch: depth of the bite taken out of the petal's tip at its centre (cosmos are notched).
 // ruffle: how much its edges wave. baseR: where it leaves the flower's centre.
 // ---------------------------------------------------------------------------
-type FlatSpec = {
+export type FlatSpec = {
   width: number;
   rise: readonly [number, number, number];
   cup: number;
@@ -269,7 +290,7 @@ type FlatSpec = {
   pointiness: number;
 };
 
-function flatPetal(angle: number, spec: FlatSpec, rand: () => number): Surface {
+export function flatPetal(angle: number, spec: FlatSpec, rand: () => number): Surface {
   const jitter = (amount: number) => (rand() * 2 - 1) * amount;
   const center = ((angle + jitter(4)) * Math.PI) / 180;
   const width = spec.width * (1 + jitter(0.08));
@@ -333,7 +354,7 @@ function flatPetal(angle: number, spec: FlatSpec, rand: () => number): Surface {
 }
 
 /** A flower centre: a shallow dome. u is radial (0 centre → 1 rim), v wraps around it. */
-function disc(radius: number, dome: number): Surface {
+export function disc(radius: number, dome: number): Surface {
   return (u, v) => {
     const a = v * Math.PI * 2;
     const r = u * radius;
@@ -347,7 +368,7 @@ function disc(radius: number, dome: number): Surface {
 }
 
 /** A small sphere, for floret tips on a disc and unopened spray buds. */
-function sphereAt(centre: Vec3, r: number): Surface {
+export function sphereAt(centre: Vec3, r: number): Surface {
   return (u, v) => {
     const a = v * Math.PI * 2;
     const el = (u - 0.5) * Math.PI;
@@ -607,7 +628,7 @@ function bud(base: Vec3, axis: Vec3, length: number): Surface {
   };
 }
 
-type LeafSpec = {
+export type LeafSpec = {
   at: number;
   turn: number;
   length: number;
@@ -621,7 +642,7 @@ type LeafSpec = {
 // A long lance-shaped leaf. It climbs away from its stem and bows over in a smooth arc under
 // its own weight, sweeping a little to one side. It is folded along its midrib into a shallow
 // V, and twists slowly toward its long pointed tip.
-function leaf(stem: (s: number) => Vec3, spec: LeafSpec, rand: () => number): Surface {
+export function leaf(stem: (s: number) => Vec3, spec: LeafSpec, rand: () => number): Surface {
   const root = stem(spec.at);
   const turn = ((spec.turn + (rand() - 0.5) * 20) * Math.PI) / 180;
   const rise = spec.rise ?? 0.55 + 0.5 * rand();
@@ -661,12 +682,12 @@ function leaf(stem: (s: number) => Vec3, spec: LeafSpec, rand: () => number): Su
 // and a slight sideways drift of the spine, so no blade is a perfect symmetric
 // arc. Tips that reach the glass are soft-clamped onto its plane (z 0.945),
 // lying along the pane rather than poking through it.
-const GLASS_PRESS_Z = 0.945;
+export const GLASS_PRESS_Z = 0.945;
 /** Furthest forward a spray's blossoms rest: on the glass (z 0.92), not through it, so the wind presses them flat and draws them off. */
 const SPRAY_REST_Z = 0.93;
 /** Clumps of grass rooted just behind the pane and leaning onto it. */
 const PRESSED_GRASS_CLUMPS = 9;
-function grassBlade(
+export function grassBlade(
   root: Vec3,
   heading: number,
   length: number,
@@ -740,7 +761,7 @@ function sheetPoint(spine: Vec3, side: Vec3, x: number, normal: Vec3, lift: numb
  * per vertex (normalAt), alternating between two values of u, so surfaces work out their
  * u-only terms through this once per row instead of on every sample.
  */
-function byU<T>(compute: (u: number) => T): (u: number) => T {
+export function byU<T>(compute: (u: number) => T): (u: number) => T {
   let u0 = Number.NaN;
   let u1 = Number.NaN;
   let r0: T | undefined;
@@ -779,7 +800,7 @@ function arc(length: number, angleAt: (t: number) => number) {
 }
 
 /** A tube along a curve. u runs along the curve, v around it. */
-function tube(curve: (s: number) => Vec3, radius: (s: number) => number): Surface {
+export function tube(curve: (s: number) => Vec3, radius: (s: number) => number): Surface {
   // The curve, its frame and radius depend only on u: once per row (see byU).
   const row = byU((u) => {
     const ahead = curve(Math.min(u + 0.01, 1));
@@ -794,7 +815,7 @@ function tube(curve: (s: number) => Vec3, radius: (s: number) => number): Surfac
   };
 }
 
-const constant = (k: number) => () => k;
+export const constant = (k: number) => () => k;
 
 /**
  * Surface normal at (u, v), given the point `p` already sampled there. Along u (base to
@@ -833,14 +854,14 @@ function normalAt(surface: Surface, u: number, v: number, p: Vec3): Vec3 {
 }
 
 /** Two unit vectors perpendicular to `axis` and to each other. */
-function frame(axis: Vec3): [Vec3, Vec3] {
+export function frame(axis: Vec3): [Vec3, Vec3] {
   const helper: Vec3 = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
   const n1 = normalize(cross(axis, helper));
   return [n1, cross(axis, n1)];
 }
 
 /** Axes that turn a flower built facing +z to face `facing`, rolled by `roll` degrees about it. */
-function orient(facing: Vec3, roll: number): [Vec3, Vec3, Vec3] {
+export function orient(facing: Vec3, roll: number): [Vec3, Vec3, Vec3] {
   const x0 = normalize(cross([0, 1, 0], facing));
   const y0 = cross(facing, x0);
   const a = (roll * Math.PI) / 180;
@@ -849,13 +870,13 @@ function orient(facing: Vec3, roll: number): [Vec3, Vec3, Vec3] {
   return [x, y, facing];
 }
 
-const cubic = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: number): Vec3 =>
+export const cubic = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: number): Vec3 =>
   [0, 1, 2].map((i) => {
     const k = 1 - t;
     return k * k * k * a[i]! + 3 * k * k * t * b[i]! + 3 * k * t * t * c[i]! + t * t * t * d[i]!;
   }) as Vec3;
 
-const line =
+export const line =
   (a: Vec3, b: Vec3) =>
   (s: number): Vec3 =>
     lerp3(a, b, s);
@@ -865,22 +886,22 @@ const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [
   lerp(a[2], b[2], t),
 ];
 
-function add(a: Vec3, b: Vec3): Vec3 {
+export function add(a: Vec3, b: Vec3): Vec3 {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
-function sub(a: Vec3, b: Vec3): Vec3 {
+export function sub(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
-function scale(a: Vec3, k: number): Vec3 {
+export function scale(a: Vec3, k: number): Vec3 {
   return [a[0] * k, a[1] * k, a[2] * k];
 }
-function cross(a: Vec3, b: Vec3): Vec3 {
+export function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 function length(a: Vec3) {
   return Math.hypot(a[0], a[1], a[2]);
 }
-function normalize(a: Vec3): Vec3 {
+export function normalize(a: Vec3): Vec3 {
   return scale(a, 1 / (length(a) || 1));
 }
 
@@ -896,9 +917,19 @@ function stemCurve(root: Vec3, tip: Vec3, facing: Vec3) {
 // Thicker at the root, thinning toward the flower.
 const stemRadius = (s: number) => STEM_RADIUS * lerp(1.1, 0.7, s);
 
+/** A flat-petalled species: how many petals, their shape, and its centre. */
+export type FlatKind = {
+  petals: number;
+  petal: FlatSpec;
+  discR: number;
+  discDome: number;
+  florets: number;
+  sepals: boolean;
+};
+
 /** Where a part sits: its flower's position, turn, size and species colour. */
-type Placement = { at: Vec3; axes: [Vec3, Vec3, Vec3]; size: number; color: number };
-const ROOTED: Placement = {
+export type Placement = { at: Vec3; axes: [Vec3, Vec3, Vec3]; size: number; color: number };
+export const ROOTED: Placement = {
   at: [0, 0, 0],
   axes: [
     [1, 0, 0],
@@ -913,7 +944,8 @@ const ROOTED: Placement = {
 const FULL_SWAY_HEIGHT = 6.5;
 const SHORT_STEM_BOOST = 1.8;
 
-export type GardenScene = 'garden' | 'hero';
+/** The meshes: the original garden, its single-flower test scene, and the scenes in scenes.ts. */
+export type GardenScene = 'garden' | 'hero' | 'reef' | 'terrarium' | 'winter' | 'pressed';
 
 /** A flower head's keep-out slab from the most recent build (centre, radius, facing). */
 export type HeadVolume = { c: Vec3; r: number; f: Vec3 };
@@ -1058,7 +1090,8 @@ export function buildGarden(scene: GardenScene = 'garden', glass: boolean = fals
   const indices: number[] = [];
   const rand = random(SEED);
   // spread (WEB PORT): the plant's x for spreading it on wide screens; its head's x unless given.
-  const stems: Array<{ curve: (s: number) => Vec3; leaves: number; leafScale: number; spread?: number }> = [];
+  // give (new scenes): a fixed give for every vertex of the plant, in place of one by height.
+  const stems: Array<{ curve: (s: number) => Vec3; leaves: number; leafScale: number; spread?: number; give?: number }> = [];
 
   // How far a vertex at height y sways with its stem. Built once per grid: the stem's
   // ends are fixed, so only y changes from vertex to vertex.
@@ -1083,7 +1116,8 @@ export function buildGarden(scene: GardenScene = 'garden', glass: boolean = fals
     const headTop = stems[owner]!.curve(1);
     const anchor = headTop[0] * 0.9 + headTop[2] * 0.5;
     const spread = stems[owner]!.spread ?? headTop[0];
-    const give = giveFor(owner);
+    const fixed = stems[owner]!.give;
+    const give = fixed === undefined ? giveFor(owner) : constant(fixed);
     if (glass) {
       const behind = LOD_GLASS_Z - headTop[2];
       const keep = GLASS_LOD.find((tier) => behind >= tier.from)?.keep ?? 1;
@@ -1196,14 +1230,6 @@ export function buildGarden(scene: GardenScene = 'garden', glass: boolean = fals
   };
 
   // --- Flat-petalled species on the same system. ----------------------------
-  type FlatKind = {
-    petals: number;
-    petal: FlatSpec;
-    discR: number;
-    discDome: number;
-    florets: number;
-    sepals: boolean;
-  };
   const flatFlower = (kind: FlatKind, place: Placement, owner: number) => {
     // Spray blossoms are a few millimetres on screen: they get a coarse mesh and a single
     // sphere for a centre, because the shader's grain carries them at that size.
@@ -1497,7 +1523,7 @@ export function buildGarden(scene: GardenScene = 'garden', glass: boolean = fals
     lilyAt([0.1, 0.55, -0.35], [0.32, 0.18, 0.93], 18, 1.65, COLOR.lily, LILY_STYLES.trumpet, 6);
     budAt([0.95, 1.35, -0.8], [0.2, 1, 0.15], 0.8, 4);
     flatAt(COSMOS, [-1.05, -0.75, -0.6], [-0.35, 0.05, 0.94], 12, 0.8, COLOR.cosmos, 3);
-  } else {
+  } else if (scene === 'garden') {
     // ===========================================================================
     // Composition. Portrait garden: tall flowers up top, medium through the middle,
     // the largest low; small flowers and sprays fill the gaps; the top-left stays
@@ -1544,6 +1570,21 @@ export function buildGarden(scene: GardenScene = 'garden', glass: boolean = fals
     sprayAt([0.22, -0.68, 0.25], WILD, COLOR.wild, 0.2, 4, 0);
     sprayAt([-0.5, -1.55, 0.3], WILD, COLOR.wild, 0.19, 4, 0);
     sprayAt([-0.12, -1.8, -1.25], BREATH, COLOR.breath, 0.11, 5, 0.35);
+  } else {
+    // The scenes in scenes.ts, from the same generators (sceneMeshes.ts).
+    buildScene(scene, {
+      rand,
+      plant: (curve, options = {}) => {
+        stems.push({ curve, leaves: options.leaves ?? 0, leafScale: options.leafScale ?? 1, spread: options.spread, give: options.give });
+        return stems.length - 1;
+      },
+      grid,
+      flatFlower,
+      lily,
+      kinds: { cosmos: COSMOS, daisy: DAISY, wild: WILD, breath: BREATH },
+      addHead: (c, r, f) => heads.push({ c, r, f }),
+      vertices,
+    });
   }
 
   // Does a leaf surface enter any flower head's face slab? Sampled densely across
@@ -1599,100 +1640,103 @@ export function buildGarden(scene: GardenScene = 'garden', glass: boolean = fals
     }
   });
 
-  // Broad foreground foliage along the bottom edge: based just below the frame's
-  // bottom edge at their own depth, so the leaves grow out of the ground line.
-  const foliage: Array<[Vec3, number, number]> = [
-    [[-1.55, frameBottom(-0.1) - 0.04, -0.1], 55, 1.25],
-    [[-0.85, frameBottom(0.15) - 0.04, 0.15], 80, 1.1],
-    [[1.5, frameBottom(-0.05) - 0.04, -0.05], 125, 1.3],
-    [[0.85, frameBottom(0.2) - 0.04, 0.2], 105, 1.05],
-    [[0.05, frameBottom(-0.35) - 0.04, -0.35], 90, 0.95],
-  ];
-  for (const [base, turn, len] of foliage) {
-    const k = stems.length;
-    const curve = line(base, add(base, [0, 0.35, 0]));
-    stems.push({ curve, leaves: 0, leafScale: 1 });
-    grid(
-      leaf(curve, { at: 1, turn, length: len, width: 0.15, rise: 0.75, arch: 0.3 }, rand),
-      PART.leaf,
-      12,
-      30,
-      ROOTED,
-      k,
-    );
-  }
+  // The original garden's ground: broad leaves and the grass bed. The other scenes plant their own.
+  if (scene === 'garden' || scene === 'hero') {
+    // Broad foreground foliage along the bottom edge: based just below the frame's
+    // bottom edge at their own depth, so the leaves grow out of the ground line.
+    const foliage: Array<[Vec3, number, number]> = [
+      [[-1.55, frameBottom(-0.1) - 0.04, -0.1], 55, 1.25],
+      [[-0.85, frameBottom(0.15) - 0.04, 0.15], 80, 1.1],
+      [[1.5, frameBottom(-0.05) - 0.04, -0.05], 125, 1.3],
+      [[0.85, frameBottom(0.2) - 0.04, 0.2], 105, 1.05],
+      [[0.05, frameBottom(-0.35) - 0.04, -0.35], 90, 0.95],
+    ];
+    for (const [base, turn, len] of foliage) {
+      const k = stems.length;
+      const curve = line(base, add(base, [0, 0.35, 0]));
+      stems.push({ curve, leaves: 0, leafScale: 1 });
+      grid(
+        leaf(curve, { at: 1, turn, length: len, width: 0.15, rise: 0.75, arch: 0.3 }, rand),
+        PART.leaf,
+        12,
+        30,
+        ROOTED,
+        k,
+      );
+    }
 
-  // The ground bed: grass in loose CLUMPS across three depth layers — soft
-  // background, overlapping middle, sharper foreground — rooted on the ground
-  // line in front of the stem bases so every stem disappears into grass at the
-  // bottom of the screen. Blades are mostly fine with occasional wider ones,
-  // every one different in length, width, bend, twist and drift, plus short
-  // young blades scattered between the clumps. Built last, after every flower,
-  // so its random calls can never shift anything else. The count stays modest:
-  // the aim is believable blades, not density.
-  const plantBlade = (x: number, z: number, len: number) => {
-    const root: Vec3 = [x, frameBottom(z) - 0.06, z];
-    const k = stems.length;
-    stems.push({ curve: line(root, add(root, [0, len, 0])), leaves: 0, leafScale: 1, spread: 0 });
-    // Front blades lean a little toward the viewer; the rest point anywhere.
-    const heading = z > 0.15 ? Math.PI / 2 + (rand() - 0.5) * 1.7 : (rand() - 0.5) * Math.PI * 1.5;
-    // Mostly fine blades; roughly one in four is a wider leaf-like blade.
-    const width = rand() < 0.26 ? 0.03 + rand() * 0.02 : 0.015 + rand() * 0.016;
-    grid(
-      grassBlade(
-        root,
-        heading,
-        len,
-        width,
-        0.18 + rand() * 0.45,
-        (rand() - 0.5) * 1.0,
-        (rand() - 0.5) * 0.24,
-      ),
-      PART.grass,
-      4,
-      20,
-      ROOTED,
-      k,
-    );
-  };
-  // Rows: [z centre, z spread, clumps, blades per clump, length range]
-  const grassRows: Array<[number, number, number, number, [number, number]]> = [
-    [-0.55, 0.18, 8, 5, [0.95, 1.85]], // background: ghosts that blend into the air
-    [0.02, 0.16, 10, 6, [0.8, 1.8]], // middle: soft but readable, naturally overlapping
-    [0.38, 0.12, 8, 6, [0.9, 1.9]], // foreground: sharpest, some reach the pane
-  ];
-  // WEB PORT: the grass is not spread with the flowers (it would thin out); it is planted
-  // GRASS_WIDTH times as wide, at the same density, so a wide screen's bottom edge is grass
-  // all the way across. On a phone the extra blades lie outside the frame.
-  for (const [zC, zSpread, clumpsIn, perClump, [lenLo, lenHi]] of grassRows) {
-    const clumps = Math.round(clumpsIn * GRASS_WIDTH);
-    for (let c = 0; c < clumps; c++) {
-      const cx = (-1.72 + (c / Math.max(clumps - 1, 1)) * 3.44) * GRASS_WIDTH + (rand() - 0.5) * 0.34;
-      const cz = zC + (rand() - 0.5) * zSpread;
-      const blades = perClump + Math.floor(rand() * 3) - 1;
-      for (let b = 0; b < blades; b++) {
-        const x = cx + (rand() + rand() - 1) * 0.1;
-        const z = cz + (rand() + rand() - 1) * 0.08;
-        plantBlade(x, z, lenLo + (lenHi - lenLo) * rand() ** 1.2);
+    // The ground bed: grass in loose CLUMPS across three depth layers — soft
+    // background, overlapping middle, sharper foreground — rooted on the ground
+    // line in front of the stem bases so every stem disappears into grass at the
+    // bottom of the screen. Blades are mostly fine with occasional wider ones,
+    // every one different in length, width, bend, twist and drift, plus short
+    // young blades scattered between the clumps. Built last, after every flower,
+    // so its random calls can never shift anything else. The count stays modest:
+    // the aim is believable blades, not density.
+    const plantBlade = (x: number, z: number, len: number) => {
+      const root: Vec3 = [x, frameBottom(z) - 0.06, z];
+      const k = stems.length;
+      stems.push({ curve: line(root, add(root, [0, len, 0])), leaves: 0, leafScale: 1, spread: 0 });
+      // Front blades lean a little toward the viewer; the rest point anywhere.
+      const heading = z > 0.15 ? Math.PI / 2 + (rand() - 0.5) * 1.7 : (rand() - 0.5) * Math.PI * 1.5;
+      // Mostly fine blades; roughly one in four is a wider leaf-like blade.
+      const width = rand() < 0.26 ? 0.03 + rand() * 0.02 : 0.015 + rand() * 0.016;
+      grid(
+        grassBlade(
+          root,
+          heading,
+          len,
+          width,
+          0.18 + rand() * 0.45,
+          (rand() - 0.5) * 1.0,
+          (rand() - 0.5) * 0.24,
+        ),
+        PART.grass,
+        4,
+        20,
+        ROOTED,
+        k,
+      );
+    };
+    // Rows: [z centre, z spread, clumps, blades per clump, length range]
+    const grassRows: Array<[number, number, number, number, [number, number]]> = [
+      [-0.55, 0.18, 8, 5, [0.95, 1.85]], // background: ghosts that blend into the air
+      [0.02, 0.16, 10, 6, [0.8, 1.8]], // middle: soft but readable, naturally overlapping
+      [0.38, 0.12, 8, 6, [0.9, 1.9]], // foreground: sharpest, some reach the pane
+    ];
+    // WEB PORT: the grass is not spread with the flowers (it would thin out); it is planted
+    // GRASS_WIDTH times as wide, at the same density, so a wide screen's bottom edge is grass
+    // all the way across. On a phone the extra blades lie outside the frame.
+    for (const [zC, zSpread, clumpsIn, perClump, [lenLo, lenHi]] of grassRows) {
+      const clumps = Math.round(clumpsIn * GRASS_WIDTH);
+      for (let c = 0; c < clumps; c++) {
+        const cx = (-1.72 + (c / Math.max(clumps - 1, 1)) * 3.44) * GRASS_WIDTH + (rand() - 0.5) * 0.34;
+        const cz = zC + (rand() - 0.5) * zSpread;
+        const blades = perClump + Math.floor(rand() * 3) - 1;
+        for (let b = 0; b < blades; b++) {
+          const x = cx + (rand() + rand() - 1) * 0.1;
+          const z = cz + (rand() + rand() - 1) * 0.08;
+          plantBlade(x, z, lenLo + (lenHi - lenLo) * rand() ** 1.2);
+        }
       }
     }
-  }
-  // Short young blades between the clumps.
-  for (let i = 0; i < Math.round(24 * GRASS_WIDTH); i++) {
-    const z = -0.8 + rand() * 1.25;
-    plantBlade((-1.75 + rand() * 3.5) * GRASS_WIDTH, z, 0.35 + rand() * 0.45);
-  }
-  // Blades rooted just behind the pane, leaning onto it, so long stretches lie
-  // pressed flat and crisp on the glass rather than only the odd tip. Last, so
-  // nothing above shifts.
-  const pressedClumps = Math.round(PRESSED_GRASS_CLUMPS * GRASS_WIDTH);
-  for (let c = 0; c < pressedClumps; c++) {
-    const cx = (-1.6 + (c / (pressedClumps - 1)) * 3.2) * GRASS_WIDTH + (rand() - 0.5) * 0.4;
-    const blades = 2 + Math.floor(rand() * 3);
-    for (let b = 0; b < blades; b++) {
-      const x = cx + (rand() + rand() - 1) * 0.12;
-      const z = 0.66 + rand() * 0.12;
-      plantBlade(x, z, 0.55 + rand() * 0.75);
+    // Short young blades between the clumps.
+    for (let i = 0; i < Math.round(24 * GRASS_WIDTH); i++) {
+      const z = -0.8 + rand() * 1.25;
+      plantBlade((-1.75 + rand() * 3.5) * GRASS_WIDTH, z, 0.35 + rand() * 0.45);
+    }
+    // Blades rooted just behind the pane, leaning onto it, so long stretches lie
+    // pressed flat and crisp on the glass rather than only the odd tip. Last, so
+    // nothing above shifts.
+    const pressedClumps = Math.round(PRESSED_GRASS_CLUMPS * GRASS_WIDTH);
+    for (let c = 0; c < pressedClumps; c++) {
+      const cx = (-1.6 + (c / (pressedClumps - 1)) * 3.2) * GRASS_WIDTH + (rand() - 0.5) * 0.4;
+      const blades = 2 + Math.floor(rand() * 3);
+      for (let b = 0; b < blades; b++) {
+        const x = cx + (rand() + rand() - 1) * 0.12;
+        const z = 0.66 + rand() * 0.12;
+        plantBlade(x, z, 0.55 + rand() * 0.75);
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import type { WindowBloomConfig } from './constants';
+import { LOOK_INDEX, type WindowBloomConfig } from './constants';
 
 type Field = readonly [name: string, floats: 1 | 4];
 
@@ -20,6 +20,10 @@ const FIELDS = [
   ['skyTopColor', 4],
   ['foliageColor', 4],
   ['sunColor', 4],
+  ['accentColor', 4],
+  ['accent2Color', 4],
+  ['stoneColor', 4],
+  ['dryColor', 4],
   ['viewport', 4],
   ['time', 1],
   ['sway', 1],
@@ -42,6 +46,14 @@ const FIELDS = [
   ['leafShadow', 1],
   ['veil', 1],
   ['sparkle', 1],
+  ['look', 1],
+  ['snow', 1],
+  ['caustics', 1],
+  ['glow', 1],
+  ['sunShift', 1],
+  ['particles', 1],
+  ['condensation', 1],
+  ['frostEdge', 1],
 ] as const satisfies readonly Field[];
 
 type FieldName = (typeof FIELDS)[number][0];
@@ -82,6 +94,10 @@ export function packUniforms(out: Float32Array, config: WindowBloomConfig, viewp
   out.set(hexToRgba(config.skyTopColor), OFFSETS.skyTopColor);
   out.set(hexToRgba(config.foliageColor), OFFSETS.foliageColor);
   out.set(hexToRgba(config.sunColor), OFFSETS.sunColor);
+  out.set(hexToRgba(config.accentColor), OFFSETS.accentColor);
+  out.set(hexToRgba(config.accent2Color), OFFSETS.accent2Color);
+  out.set(hexToRgba(config.stoneColor), OFFSETS.stoneColor);
+  out.set(hexToRgba(config.dryColor), OFFSETS.dryColor);
   out.set([viewport.width, viewport.height, viewport.pixelRatio, 0], OFFSETS.viewport);
   out[OFFSETS.sway] = config.sway;
   out[OFFSETS.windSpeed] = config.windSpeed;
@@ -103,6 +119,14 @@ export function packUniforms(out: Float32Array, config: WindowBloomConfig, viewp
   out[OFFSETS.leafShadow] = config.leafShadow;
   out[OFFSETS.veil] = config.veil;
   out[OFFSETS.sparkle] = config.sparkle;
+  out[OFFSETS.look] = LOOK_INDEX[config.look];
+  out[OFFSETS.snow] = config.snow;
+  out[OFFSETS.caustics] = config.caustics;
+  out[OFFSETS.glow] = config.glow;
+  out[OFFSETS.sunShift] = config.sunShift;
+  out[OFFSETS.particles] = config.particles;
+  out[OFFSETS.condensation] = config.condensation;
+  out[OFFSETS.frostEdge] = config.frostEdge;
 }
 
 export function hexToRgba(hex: string): [number, number, number, number] {

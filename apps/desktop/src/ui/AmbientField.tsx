@@ -16,24 +16,62 @@
 // A new choice crossfades: what was showing fades out (from wherever its own fade had got
 // to, so switching back and forth never jumps) while the new pattern fades in over it, both
 // in --duration-ambient. Each pattern is its own layer, removed once it has faded out.
+//
+// Window Bloom's scenes ("scene:<name>") follow the page's theme: on a dark page each is drawn
+// in its night version, and a theme change crossfades like any other. The garden keeps the
+// weather chosen for it; "garden:dynamic" follows the clock instead.
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ASCII_RAMP, DOT_LEVELS, asciiFrame, dotFrame } from './ambient';
-import { startWindowBloom, type WindowBloomOptions, type WindowBloomPreset } from './window-bloom';
+import { startWindowBloom, type WindowBloomOptions, type WindowBloomPreset, type WindowBloomScene } from './window-bloom';
 import { startFlowGradient } from './flowGradient';
 
-/** "garden:<preset>" is Window Bloom (ui/window-bloom) in that weather, drawn with WebGPU: a PROTOTYPE. */
-export type AmbientPattern = 'ascii' | 'dots' | `gradient:${string}` | `garden:${WindowBloomPreset}`;
+/**
+ * "garden:<preset>" is Window Bloom (ui/window-bloom) in that weather, "garden:dynamic" with its
+ * sky following the clock, and "scene:<name>" one of its other scenes; all drawn with WebGPU: a PROTOTYPE.
+ */
+export type AmbientPattern = 'ascii' | 'dots' | `gradient:${string}` | `garden:${WindowBloomPreset | 'dynamic'}` | `scene:${Exclude<WindowBloomScene, 'garden'>}`;
 
-/** The garden through the glass, in the weather the pattern names. */
-function gardenOptions(preset: WindowBloomPreset): WindowBloomOptions {
-  return { glass: true, preset };
+/** A pattern as drawn: a scene on a dark page is its night version. */
+type DrawnPattern = AmbientPattern | `scene:${Exclude<WindowBloomScene, 'garden'>}:night`;
+
+/** Window Bloom's options for a garden or scene pattern. */
+function bloomOptions(pattern: DrawnPattern): WindowBloomOptions {
+  if (pattern.startsWith('scene:')) {
+    const [, scene, night] = pattern.split(':');
+    return { glass: true, scene: scene as WindowBloomScene, dark: night === 'night' };
+  }
+  const weather = pattern.slice('garden:'.length);
+  return weather === 'dynamic' ? { glass: true, clock: true } : { glass: true, preset: weather as WindowBloomPreset };
+}
+
+/** Whether the page is dark: data-theme="dark", or no data-theme and a dark system theme (as tokens.css decides). */
+function pageIsDark(): boolean {
+  const theme = document.documentElement.getAttribute('data-theme');
+  if (theme) return theme === 'dark';
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
+function subscribeTheme(onChange: () => void): () => void {
+  const theme = new MutationObserver(onChange);
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+  scheme?.addEventListener('change', onChange);
+  return () => {
+    theme.disconnect();
+    scheme?.removeEventListener('change', onChange);
+  };
+}
+
+/** The pattern as drawn on this page. */
+function forTheme(pattern: AmbientPattern | 'off', dark: boolean): DrawnPattern | 'off' {
+  return dark && pattern.startsWith('scene:') ? (`${pattern}:night` as DrawnPattern) : pattern;
 }
 
 /** One pattern on screen: arriving or shown, or fading out to make way for another. */
 interface Layer {
   id: number;
-  pattern: AmbientPattern;
+  pattern: DrawnPattern;
   leaving: boolean;
 }
 
@@ -41,7 +79,9 @@ interface Layer {
  * Page content with a background behind it, or none when `pattern` is "off". `customColors` are
  * the "gradient:custom" palette's colors, given to the gradient as --ambient-gradient-custom.
  */
-export function AmbientArea({ pattern, paused, customColors, children }: { pattern: AmbientPattern | 'off'; paused?: boolean; customColors?: readonly string[]; children: ReactNode }) {
+export function AmbientArea({ pattern: chosen, paused, customColors, children }: { pattern: AmbientPattern | 'off'; paused?: boolean; customColors?: readonly string[]; children: ReactNode }) {
+  const dark = useSyncExternalStore(subscribeTheme, pageIsDark);
+  const pattern = forTheme(chosen, dark);
   const [shown, setShown] = useState(pattern);
   const [layers, setLayers] = useState<Layer[]>(() => (pattern === 'off' ? [] : [{ id: 0, pattern, leaving: false }]));
 
@@ -130,7 +170,7 @@ function makeAtlas(style: Style, dpr: number): Atlas | null {
   return { key: `${style.ink}|${style.mono}|${dpr}`, canvas, cellWidth };
 }
 
-function AmbientField({ pattern, paused = false, leaving, onGone }: { pattern: AmbientPattern; paused?: boolean; leaving: boolean; onGone: () => void }) {
+function AmbientField({ pattern, paused = false, leaving, onGone }: { pattern: DrawnPattern; paused?: boolean; leaving: boolean; onGone: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const pausedRef = useRef(paused);
@@ -177,10 +217,9 @@ function AmbientField({ pattern, paused = false, leaving, onGone }: { pattern: A
       const palette = pattern.slice('gradient:'.length);
       return startFlowGradient(canvas, { size: () => ({ width: box.clientWidth, height: host.clientHeight }), watch: [host, box], paused: () => pausedRef.current || leavingRef.current }, palette);
     }
-    // The garden draws itself, on its own WebGPU context, sized the same way.
+    // The garden and the scenes draw themselves, on their own WebGPU context, sized the same way.
     if (pattern !== 'ascii' && pattern !== 'dots') {
-      const preset = pattern.slice('garden:'.length) as WindowBloomPreset;
-      return startWindowBloom(canvas, { size: () => ({ width: box.clientWidth, height: host.clientHeight }), watch: [host, box], paused: () => pausedRef.current || leavingRef.current }, gardenOptions(preset));
+      return startWindowBloom(canvas, { size: () => ({ width: box.clientWidth, height: host.clientHeight }), watch: [host, box], paused: () => pausedRef.current || leavingRef.current }, bloomOptions(pattern));
     }
     const frameMs = FRAME_MS[pattern];
     const ctx = canvas.getContext('2d');

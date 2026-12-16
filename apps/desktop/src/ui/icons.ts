@@ -30,6 +30,13 @@ import {
   CircleEllipsis,
   CircleOff,
   Flower2,
+  Fish,
+  Images,
+  Sprout,
+  Snowflake,
+  Stamp,
+  BookHeart,
+  SunMoon,
   Grip,
   Clock,
   CloudRain,
@@ -104,7 +111,7 @@ import type { LinkKind } from './linkKind';
 import type { ActorKind, Cadence, Certainty, Channel, ContextCategory, Priority, ProgressMethod, ProjectStatus, TaskStatus, ValueCategory, WorkspaceIconName } from '../domain/types';
 import { FolderIcon } from './FolderIcon';
 import type { SelectOption } from './Select';
-import type { BoardBackgroundKind, GardenVariant } from '../app/boardBackground';
+import type { BoardBackgroundKind, BoardScene, GardenVariant } from '../app/boardBackground';
 
 /** "All …", "Any …", "Anyone": every option at once. */
 export const ALL_ICON = Layers;
@@ -161,8 +168,9 @@ export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = {
 };
 
 /** A task board's animated background (app/boardBackground.ts). */
-export const BOARD_BACKGROUND_ICON: Record<BoardBackgroundKind, LucideIcon> = { off: CircleOff, ascii: Binary, dots: Grip, gradient: Palette, garden: Flower2 };
-export const GARDEN_VARIANT_ICON: Record<GardenVariant, LucideIcon> = { clear: CloudSun, golden: Sunset, sunny: Sun, autumn: Leaf, rainy: CloudRain, midnight: Moon };
+export const BOARD_BACKGROUND_ICON: Record<BoardBackgroundKind, LucideIcon> = { off: CircleOff, ascii: Binary, dots: Grip, gradient: Palette, garden: Flower2, scene: Images };
+export const GARDEN_VARIANT_ICON: Record<GardenVariant, LucideIcon> = { dynamic: SunMoon, clear: CloudSun, golden: Sunset, sunny: Sun, autumn: Leaf, rainy: CloudRain, midnight: Moon };
+export const BOARD_SCENE_ICON: Record<BoardScene, LucideIcon> = { underwater: Fish, terrarium: Sprout, winter: Snowflake, print: Stamp, pressed: BookHeart };
 
 export const PRIORITY_ICON: Record<Priority, LucideIcon> = { low: ChevronsDown, medium: Equal, high: ChevronsUp, urgent: CircleAlert };
 

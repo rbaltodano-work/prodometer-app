@@ -1,5 +1,6 @@
 // The animated background behind a task board (ui/AmbientField.tsx): off, the ASCII field,
-// the dot grid, the flowing gradient (ui/flowGradient.ts), or the garden behind frosted glass in one of its weathers (ui/window-bloom,
+// the dot grid, the flowing gradient (ui/flowGradient.ts), the garden behind frosted glass in one
+// of its weathers (or following the clock), or one of Window Bloom's other scenes (ui/window-bloom,
 // WebGPU; PROTOTYPE). Each board has its own: the workspace's Tasks page, and every
 // project's Tasks tab.
 //
@@ -11,9 +12,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Id } from '../domain/types';
 
-/** The garden's weathers, as its menu lists them. Each is one of Window Bloom's presets. */
-export const GARDEN_VARIANTS = ['clear', 'golden', 'sunny', 'autumn', 'rainy', 'midnight'] as const;
+/** The garden's weathers, as its menu lists them. "dynamic" follows the clock; each other is one of Window Bloom's presets. */
+export const GARDEN_VARIANTS = ['dynamic', 'clear', 'golden', 'sunny', 'autumn', 'rainy', 'midnight'] as const;
 export type GardenVariant = (typeof GARDEN_VARIANTS)[number];
+
+/** Window Bloom's other scenes (ui/window-bloom/scenes.ts), as their menu lists them. Each follows the page's theme. */
+export const BOARD_SCENES = ['underwater', 'terrarium', 'winter', 'print', 'pressed'] as const;
+export type BoardScene = (typeof BOARD_SCENES)[number];
 
 /**
  * The gradient's colors, as its menu lists them. Each is a palette in tokens.css
@@ -22,13 +27,20 @@ export type GardenVariant = (typeof GARDEN_VARIANTS)[number];
 export const GRADIENT_PALETTES = ['dawn', 'lagoon', 'daisy', 'bloom', 'custom'] as const;
 export type GradientPalette = (typeof GRADIENT_PALETTES)[number];
 
-/** The gradient is chosen with its colors ("gradient:dawn"), the garden with its weather ("garden:golden"). */
-export type BoardBackground = 'off' | 'ascii' | 'dots' | `gradient:${GradientPalette}` | `garden:${GardenVariant}`;
+/** The gradient is chosen with its colors ("gradient:dawn"), the garden with its weather ("garden:golden"), a scene by name ("scene:winter"). */
+export type BoardBackground = 'off' | 'ascii' | 'dots' | `gradient:${GradientPalette}` | `garden:${GardenVariant}` | `scene:${BoardScene}`;
 
-/** The background menu's top level; the gradient's colors and the garden's weathers sit in submenus. */
-export type BoardBackgroundKind = 'off' | 'ascii' | 'dots' | 'gradient' | 'garden';
+/** The background menu's top level; the gradient's colors, the garden's weathers and the scenes sit in submenus. */
+export type BoardBackgroundKind = 'off' | 'ascii' | 'dots' | 'gradient' | 'garden' | 'scene';
 
-export const BOARD_BACKGROUNDS: readonly BoardBackground[] = ['off', 'ascii', 'dots', ...GRADIENT_PALETTES.map((palette) => `gradient:${palette}` as const), ...GARDEN_VARIANTS.map((variant) => `garden:${variant}` as const)];
+export const BOARD_BACKGROUNDS: readonly BoardBackground[] = [
+  'off',
+  'ascii',
+  'dots',
+  ...GRADIENT_PALETTES.map((palette) => `gradient:${palette}` as const),
+  ...GARDEN_VARIANTS.map((variant) => `garden:${variant}` as const),
+  ...BOARD_SCENES.map((scene) => `scene:${scene}` as const),
+];
 
 /** What a plain "garden", saved before it had weathers, now means. */
 const PLAIN_GARDEN: BoardBackground = 'garden:golden';

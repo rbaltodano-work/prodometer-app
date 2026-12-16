@@ -18,6 +18,8 @@
 // Without WebGPU (an older webview, tests) nothing is drawn and nothing fails.
 
 import { DEFAULTS, MAX_PIXEL_RATIO, PRESETS, STILL_TIME, type WindowBloomConfig, type WindowBloomPreset } from './constants';
+import { daylight, hourOf } from './daylight';
+import { SCENE_SPECS, type WindowBloomScene } from './scenes';
 import { loadGardenMesh } from './mesh';
 import { GpuTimer, ResolutionGovernor, startRatio } from './pace';
 import { createPipelines, createTargets, destroyPipelines, destroyTargets, drawFrame, writeUniforms, type Frame } from './renderer';
@@ -26,7 +28,14 @@ import { hexToRgba, packUniforms, UNIFORM_FLOATS } from './uniforms';
 export interface WindowBloomOptions {
   /** View the garden through the frosted glass. Default true. */
   glass?: boolean;
+  /** What is drawn (scenes.ts). Default the garden. */
+  scene?: WindowBloomScene;
+  /** A dark page: the scene's night version. The garden's weather is chosen by `preset` instead. */
+  dark?: boolean;
+  /** The garden's weather. */
   preset?: WindowBloomPreset;
+  /** The garden's weather follows this computer's clock (daylight.ts), checked each minute, in place of `preset`. */
+  clock?: boolean;
   /** Playback rate. 1 = normal. */
   speed?: number;
   /** Fine tuning over the preset, field by field. */
@@ -50,10 +59,19 @@ const MAX_INTERVAL_MS = 100;
 /** Animation-frame gaps the display's refresh interval is judged from. */
 const INTERVALS = 15;
 
-/** The preset under the defaults, then the config over both: the order window-bloom.tsx uses. */
-export function resolveConfig(options: WindowBloomOptions): WindowBloomConfig {
-  return { ...DEFAULTS, ...(options.preset ? PRESETS[options.preset] : null), ...options.config };
+/**
+ * The defaults, then the scene (its night version on a dark page), then the garden's weather
+ * (from the preset, or the clock at `now`), then the config over all of them.
+ */
+export function resolveConfig(options: WindowBloomOptions, now: Date = new Date()): WindowBloomConfig {
+  const spec = SCENE_SPECS[options.scene ?? 'garden'];
+  const scene = options.scene && options.scene !== 'garden' ? (options.dark ? spec.night : spec.day) : null;
+  const weather = options.clock ? daylight(hourOf(now)) : options.preset ? PRESETS[options.preset] : null;
+  return { ...DEFAULTS, ...scene, ...weather, ...options.config };
 }
+
+/** How often a garden following the clock looks at it again. */
+const CLOCK_MS = 60_000;
 
 /** Whether this browser offers WebGPU at all. */
 export function supportsWindowBloom(): boolean {
@@ -75,7 +93,8 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
 
   const glass = options.glass ?? true;
   // Started first: the mesh builds in its worker while the GPU is set up.
-  const mesh = loadGardenMesh('garden', glass);
+  const scene = SCENE_SPECS[options.scene ?? 'garden'].mesh;
+  const mesh = loadGardenMesh(scene, glass);
 
   void (async () => {
     const adapter = await navigator.gpu.requestAdapter();
@@ -103,13 +122,13 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
     };
 
     const format = navigator.gpu.getPreferredCanvasFormat();
-    const pipelines = await createPipelines(device, format, 'garden', glass, await mesh);
+    const pipelines = await createPipelines(device, format, scene, glass, await mesh);
     if (stopped) {
       destroyPipelines(pipelines);
       return;
     }
     context.configure({ device, format, alphaMode: 'opaque' });
-    const config = resolveConfig(options);
+    let config = resolveConfig(options);
     const speed = Math.max(options.speed ?? 1, 0);
     const packed = new Float32Array(UNIFORM_FLOATS);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -164,6 +183,17 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
 
     const draw = () => drawFrame(fit(), seconds);
 
+    // Following the clock: the sky is worked out again each minute and the uniforms rewritten.
+    const clock = options.clock
+      ? window.setInterval(() => {
+          config = resolveConfig(options);
+          if (!frame) return;
+          packUniforms(packed, config, frame.viewport);
+          writeUniforms(frame, Array.from(packed));
+          if (reduce?.matches || host.paused()) draw();
+        }, CLOCK_MS)
+      : 0;
+
     const measured = (gpuMs: number) => {
       if (!stopped) governor.sample(gpuMs, refreshMs(), performance.now());
     };
@@ -204,6 +234,7 @@ export function startWindowBloom(canvas: HTMLCanvasElement, host: WindowBloomHos
 
     release = () => {
       cancelAnimationFrame(request);
+      window.clearInterval(clock);
       resize.disconnect();
       reduce?.removeEventListener('change', start);
       device.removeEventListener('uncapturederror', onError);

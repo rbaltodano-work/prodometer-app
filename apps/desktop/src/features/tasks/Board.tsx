@@ -18,8 +18,8 @@ import { PRIORITY_LABEL, TASK_STATUS_LABEL } from '../../ui/format';
 import { confettiFrom } from '../../ui/confetti';
 import { Select, type SelectOption } from '../../ui/Select';
 import { Ticker } from '../../ui/Ticker';
-import { ACTOR_ICON, ALL_ICON, BOARD_BACKGROUND_ICON, GARDEN_VARIANT_ICON, PRIORITY_ICON, PROJECT_ICON, UNASSIGNED_ICON, enumOptions } from '../../ui/icons';
-import { GARDEN_VARIANTS, GRADIENT_PALETTES, WORKSPACE_BOARD, useBoardBackground, useCustomColors, type BoardBackground, type BoardBackgroundKind, type GardenVariant, type GradientPalette } from '../../app/boardBackground';
+import { ACTOR_ICON, ALL_ICON, BOARD_BACKGROUND_ICON, BOARD_SCENE_ICON, GARDEN_VARIANT_ICON, PRIORITY_ICON, PROJECT_ICON, UNASSIGNED_ICON, enumOptions } from '../../ui/icons';
+import { BOARD_SCENES, GARDEN_VARIANTS, GRADIENT_PALETTES, WORKSPACE_BOARD, useBoardBackground, useCustomColors, type BoardBackground, type BoardBackgroundKind, type BoardScene, type GardenVariant, type GradientPalette } from '../../app/boardBackground';
 import { Plus } from 'lucide-react';
 import { GradientColors } from './GradientColors';
 import { TaskCardFace, type TaskCardProps } from './TaskCard';
@@ -27,12 +27,13 @@ import { startStatusOf } from './TaskForm';
 
 type AssigneeFilter = 'anyone' | 'me' | 'agents' | 'unassigned';
 
-const BACKGROUND_LABEL: Record<BoardBackgroundKind, string> = { off: 'No background', ascii: 'ASCII background', dots: 'Dot background', gradient: 'Gradient background', garden: 'Garden background' };
+const BACKGROUND_LABEL: Record<BoardBackgroundKind, string> = { off: 'No background', ascii: 'ASCII background', dots: 'Dot background', gradient: 'Gradient background', garden: 'Garden background', scene: 'Scene background' };
 const GRADIENT_PALETTE_LABEL: Record<GradientPalette, string> = { dawn: 'Dawn', lagoon: 'Lagoon', daisy: 'Daisy', bloom: 'Bloom', custom: 'Custom' };
-const GARDEN_VARIANT_LABEL: Record<GardenVariant, string> = { clear: 'Clear sky', golden: 'Golden hour', sunny: 'Midday sun', autumn: 'Autumn', rainy: 'Rain', midnight: 'Midnight' };
+const SCENE_LABEL: Record<BoardScene, string> = { underwater: 'Underwater', terrarium: 'Terrarium', winter: 'Winter window', print: 'Risograph print', pressed: 'Pressed flowers' };
+const GARDEN_VARIANT_LABEL: Record<GardenVariant, string> = { dynamic: 'Dynamic: follows the time of day', clear: 'Clear sky', golden: 'Golden hour', sunny: 'Midday sun', autumn: 'Autumn', rainy: 'Rain', midnight: 'Midnight' };
 
 /**
- * The background menu: the gradient's colors and the garden's weathers sit in submenus. Each
+ * The background menu: the gradient's colors, the garden's weathers and the scenes sit in submenus. Each
  * palette shows as a swatch of its own color tokens, so it previews what it draws, in either
  * theme. Custom shows the board's own colors; while it is the choice its swatch widens into a
  * capsule and the colors are edited in a panel under it, in the menu.
@@ -60,6 +61,12 @@ const backgroundOptions = (custom: readonly string[], setCustom: (colors: readon
     label: BACKGROUND_LABEL.garden,
     icon: BOARD_BACKGROUND_ICON.garden,
     submenu: GARDEN_VARIANTS.map((variant) => ({ value: `garden:${variant}` as const, label: GARDEN_VARIANT_LABEL[variant], icon: GARDEN_VARIANT_ICON[variant] })),
+  },
+  {
+    value: 'scene:underwater',
+    label: BACKGROUND_LABEL.scene,
+    icon: BOARD_BACKGROUND_ICON.scene,
+    submenu: BOARD_SCENES.map((scene) => ({ value: `scene:${scene}` as const, label: SCENE_LABEL[scene], icon: BOARD_SCENE_ICON[scene] })),
   },
 ];
 
